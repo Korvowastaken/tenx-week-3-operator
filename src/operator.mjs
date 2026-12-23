@@ -14,7 +14,7 @@ export const FIELDS = { send_message: ['text', 'template', 'claims', 'price', 'd
   leave_alone: [], submit_order: ['pilot', 'change', 'spec'], assign_task: ['agent', 'kind', 'prospect', 'product', 'step'], report_to_owner: ['text'], forecast: ['measure', 'value', 'by', 'why'] };
 const RESERVED = new Set(['opted_out']);
 
-export function createOperator({ store, registry, services, model, clock = () => new Date().toISOString() }) {
+export function createOperator({ store, registry, services, model, clock = () => new Date().toISOString(), spentReal = () => 0 }) {
   const memory = openMemory(store);
   const trace = (task, step, detail = {}, usd = 0) => store.run('INSERT INTO traces(at,task,agent,trigger,step,detail,usd) VALUES(?,?,?,?,?,?,?)', clock(), task?.id ?? null, task?.agent ?? null, task?.input?.trigger ?? null, step, JSON.stringify(detail), usd);
   const spent = agent => store.get(`SELECT coalesce(sum(usd),0) s FROM traces WHERE substr(at,1,10)=? ${agent ? 'AND agent=?' : ''}`, ...[clock().slice(0, 10), ...(agent ? [agent] : [])]).s;
@@ -41,7 +41,8 @@ export function createOperator({ store, registry, services, model, clock = () =>
       const stage = value => memory.write({ scope: 'work', subject: prospect, key: 'stage', value, source: `event ${id}`, at });
       if (prospect && product) memory.write({ scope: 'work', subject: prospect, key: 'product', value: product, source: `event ${id}`, at });
       for (const [key, value] of Object.entries(facts)) if (!RESERVED.has(key) && value != null) memory.write({ scope: 'prospect', subject: prospect, key, value: typeof value === 'object' ? JSON.stringify(value) : value, source: `event ${id}`, at });
-      if (type === 'prospect.found' && !memory.now('work', prospect, 'stage')) stage('found');
+      // A market may both announce a person and list them. Someone we already know is not researched again.
+      if (type === 'prospect.found') { if (memory.now('work', prospect, 'stage')) return { recorded: true }; stage('found'); }
       if (type === 'reply') {
         store.run("INSERT INTO messages VALUES(?,?,'in','reply',?,NULL,?)", `in:${id}`, prospect, text, at);
         if (OPT_OUT.test(text)) {
@@ -116,7 +117,7 @@ export function createOperator({ store, registry, services, model, clock = () =>
       let plan = JSON.parse(store.get('SELECT plan FROM checkpoints WHERE task=? AND turn=?', task.id, turn)?.plan ?? 'null');
       if (!plan) {
         const cap = registry.owner().limits.model_usd_per_day;
-        if (spent() >= cap || spent(record.id) >= record.model.usd_per_day) {
+        if (spent() >= cap || spentReal() >= cap || spent(record.id) >= record.model.usd_per_day) {
           store.run('UPDATE tasks SET due=? WHERE id=?', new Date(Date.parse(`${clock().slice(0, 10)}T00:00:00Z`) + 86400000).toISOString(), task.id);
           return finish('queued', 'R11 daily model spend is used up');
         }

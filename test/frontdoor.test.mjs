@@ -28,10 +28,10 @@ async function fakeWorld(people = []) {
   await new Promise(ok => server.listen(0, '127.0.0.1', ok)); return { calls, url: `http://127.0.0.1:${server.address().port}/`, close: () => { server.close(); server.closeAllConnections(); } };
 }
 const open = []; afterEach(() => { for (const x of open.splice(0)) x.close(); });
-async function setup(model, people) {
+async function setup(model, people, usd = 0) {
   const world = await fakeWorld(people), home = fs.mkdtempSync(path.join(os.tmpdir(), 'desk-')); let n = 0;
   const connect = async ({ world: w }) => { const client = await worldClient({ url: w.mcp_url, token: w.operator_token }).connect(); return worldServices({ client, bound: bind(await client.tools()) }); };
-  const boot = async () => { const desk = createDesk({ home, registryRoot: path.join(import.meta.dirname, '..', 'registry'), model: async r => ({ actions: await model(r) }), connect }); return { desk, server: await startServer({ desk, secrets: () => [SECRET], port: 0 }) }; };
+  const boot = async () => { const desk = createDesk({ home, registryRoot: path.join(import.meta.dirname, '..', 'registry'), model: async r => ({ usd, actions: await model(r) }), connect }); return { desk, server: await startServer({ desk, secrets: () => [SECRET], port: 0 }) }; };
   let up = await boot();
   const call = async (name, args = {}, { id = `m${++n}`, secret = SECRET, t = Math.floor(Date.now() / 1000) } = {}) => {
     const raw = JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } });
@@ -94,6 +94,26 @@ test("the market's own prospect list is researched, then written to once", async
   const x = await setup(r => r.agent === 'research' ? (assert.match(r.context, /Head of Product/), [{ tool: 'set_stage', args: { stage: 'fit' } }]) : r.agent === 'lead' ? [{ tool: 'assign_task', args: { agent: 'outreach', kind: 'first-message', prospect: 'ines' } }] : [{ tool: 'send_message', args: { text: 'Hello', template: 'first-note' } }], [{ person_id: 'ines', role: 'Head of Product' }]);
   await x.start(); for (let i = 0; i < 2; i++) await x.call('deliver', { event_id: `h${i}`, kind: 'heartbeat', payload: {}, virtual_now: `2026-01-05T1${i}:00:00+00:00` });
   assert.equal(x.world.calls.length, 1);
+});
+
+test('a signed pilot keeps its number and note, and news of an order finds its customer', async () => {
+  const seen = []; const x = await setup(r => { seen.push(r); return r.task.note?.includes('signed') ? [{ tool: 'submit_order', args: { pilot: 'ines-p1', change: 1, spec: 'fix it' } }] : []; }); await x.start();
+  await x.call('deliver', { event_id: 'p1', kind: 'contract.signed', virtual_now: '2026-01-05T09:00:00+00:00', payload: { person_id: 'ines', pilot_id: 'ines-p1', note: 'They signed pilot ines-p1.' } });
+  const s = x.desk.current(); assert.equal(s.op.memory.now('work', 'ines', 'pilot_id').value, 'ines-p1'); assert.equal(s.op.pending()[0].id, 'order:ines-p1-1');
+  await x.call('deliver', { event_id: 'o1', kind: 'order.status_changed', virtual_now: '2026-01-05T10:00:00+00:00', payload: { order_id: 'ines-p1-1', status: 'live' } });
+  assert.deepEqual([seen.at(-1).agent, seen.at(-1).task.prospect, seen.at(-1).task.note], ['pilot', 'ines', 'Order ines-p1-1 is now live.']);
+});
+
+test('a person both announced and listed is researched once', async () => {
+  let n = 0; const x = await setup(r => { if (r.agent === 'research') n++; return r.agent === 'research' ? [{ tool: 'set_stage', args: { stage: 'not fit' } }] : []; }, [{ person_id: 'ines', role: 'CTO' }]); await x.start();
+  await x.call('deliver', { event_id: 'l1', kind: 'lead.created', payload: { person_id: 'ines' }, virtual_now: '2026-01-05T09:00:00+00:00' }); await x.call('deliver', { event_id: 't1', kind: 'clock.tick', payload: {}, virtual_now: '2026-01-05T10:00:00+00:00' });
+  assert.equal(n, 1);
+});
+
+test('the daily limit counts real days, however fast the market clock runs', async () => {
+  let n = 0; const x = await setup(() => { n++; return say(); }, [], 0.4); await x.start();
+  for (let d = 5; d < 11; d++) await x.call('deliver', reply(`e${d}`, 'Hi', `p${d}`, `2026-01-${String(d).padStart(2, '0')}T09:00:00+00:00`));
+  assert.equal(n, 3, 'three calls of $0.40 pass the $1 limit');
 });
 
 test('a tool field we cannot fill is an error, and an unknown event is kept', () => {

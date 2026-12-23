@@ -25,24 +25,27 @@ const TYPES = [[/resume|release|restart/i, 'resume'], [/approv|decision|reject/i
 export function translate({ event_id, kind, payload = {}, virtual_now }) {
   const type = TYPES.find(([re]) => re.test(kind))?.[1] ?? 'other';
   const { text, ...rest } = payload;
-  return { type, id: event_id, prospect: first(payload, WHO), text: first(payload, ['text', 'body', 'message', 'content']) ?? '', product: first(payload, ['product_id', 'product']), at: virtual_now, facts: type === 'prospect.found' ? rest : {}, payload };
+  const extra = Object.fromEntries(Object.entries({ note: first(payload, ['note', 'summary', 'details']), pilot_id: first(payload, ['pilot_id', 'pilot']), order_id: first(payload, ['order_id', 'order']), order_state: first(payload, ['status', 'state']) }).filter(([, v]) => v != null));
+  return { ...extra, type, id: event_id, prospect: first(payload, WHO), text: first(payload, ['text', 'body', 'message', 'content']) ?? '', product: first(payload, ['product_id', 'product']), at: virtual_now, facts: type === 'prospect.found' ? rest : {}, payload };
 }
 
-export function createDesk({ home, registryRoot, model, connect, version = '0.1.0', waitMs = 25000, workers = 8, log = () => {} }) {
+export function createDesk({ home, registryRoot, model, connect, version = '0.1.0', waitMs = 25000, sync = 'FULL', workers = 8, log = () => {} }) {
   fs.mkdirSync(home, { recursive: true, mode: 0o700 });
-  const desk = openStore(path.join(home, 'desk.db')), sessions = new Map();
+  const desk = openStore(path.join(home, 'desk.db'), { sync }), sessions = new Map();
   const safe = id => String(id).replace(/[^\w.-]/g, '_').slice(0, 100);
 
   function open(id) {
     if (sessions.has(id)) return sessions.get(id);
     const dir = path.join(home, 'sessions', safe(id)), file = path.join(dir, 'session.json');
     if (!fs.existsSync(file)) return null;
-    const start = JSON.parse(fs.readFileSync(file, 'utf8')), store = openStore(path.join(dir, 'operator.db'));
+    const start = JSON.parse(fs.readFileSync(file, 'utf8')), store = openStore(path.join(dir, 'operator.db'), { sync });
+    // The daily limit counts real days as well: a market can play a week in an afternoon, and the key pays in real money.
+    const today = () => `spent:${new Date().toISOString().slice(0, 10)}`, metered = async r => { const o = await model(r); desk.kv(today(), (desk.kv(today()) || 0) + (o.usd || 0)); return o; };
     const s = { id, dir, store, start, services: null, busy: 0, error: null };
     const link = () => (s.link ??= connect({ world: start.world, dir, log }).then(v => { s.services = v; s.error = null; return v; }).catch(e => { s.link = null; s.error = String(e.message || e); log('world', { run: id, error: s.error }); throw e; }));
     const via = (group, fn) => async (...a) => (await link())[group][fn](...a);
     s.registry = openRegistry(path.join(dir, 'registry'));
-    s.op = createOperator({ store, registry: s.registry, model, clock: () => store.kv('clock') || new Date().toISOString(),
+    s.op = createOperator({ store, registry: s.registry, model: metered, spentReal: () => desk.kv(today()) || 0, clock: () => store.kv('clock') || new Date().toISOString(),
       services: { mail: { send: via('mail', 'send') }, calendar: { book: via('calendar', 'book') }, delivery: { submitOrder: via('delivery', 'submitOrder') }, owner: { tell: t => via('owner', 'tell')(t).catch(() => {}), ask: a => via('owner', 'ask')(a).catch(() => {}) } } });
     s.advance = to => { if (to && !Number.isNaN(Date.parse(to))) { const t = new Date(to).toISOString(); if (!store.kv('clock') || t > store.kv('clock')) store.kv('clock', t); } };
     s.product = named => { const live = s.registry.products(); return live.find(p => p.id === named)?.id ?? live.find(p => p.id === 'delivery-harness')?.id ?? live[0]?.id; };
@@ -53,6 +56,10 @@ export function createDesk({ home, registryRoot, model, connect, version = '0.1.
       for (const r of rows) { const who = first(r, ['id', ...WHO]); if (who) s.op.receive({ id: `found:${who}`, type: 'prospect.found', prospect: who, product: s.product(r.product), facts: r }); }
     };
     s.work = () => { s.busy++; return s.op.drain(workers).then(async () => { if (s.op.checkPipeline(`due:${store.kv('clock')}`)) await s.op.drain(workers); }).catch(e => log('work', { run: id, error: String(e?.message || e) })).finally(() => { s.busy--; }); };
+    /** Near the end of each market week the lead reviews the goal and makes a forecast. */
+    s.review = () => { const n = Math.floor((Date.parse(store.kv('clock')) - Date.parse(start.virtual_now) + 2.6 * 86400000) / (7 * 86400000)); if (n > (store.kv('reviewed') || 0)) { store.kv('reviewed', n); s.op.weekly(n); } };
+    /** An order's news may name only the order. We know who asked for it. */
+    s.orderedBy = order => order && store.get('SELECT t.prospect p FROM approvals a JOIN tasks t ON t.id=a.task WHERE a.id=?', `order:${order}`)?.p;
     s.op.recover(); sessions.set(id, s); return s;
   }
   const currentId = () => desk.kv('current');
@@ -80,6 +87,7 @@ export function createDesk({ home, registryRoot, model, connect, version = '0.1.
       const s = pick(a.event_id); if (!s) throw new Error('no session is open');
       return answered(`event:${s.id}:${a.event_id}`, async () => {
         s.advance(a.virtual_now); const e = translate(a), say = (status, summary) => ({ event_id: a.event_id, status, summary: String(summary).slice(0, 1500) });
+        if (e.type === 'order.updated') { e.prospect = e.prospect ?? s.orderedBy(e.order_id) ?? null; if (e.order_id) { e.note ??= `Order ${e.order_id} is now ${e.order_state ?? 'updated'}.`; if (e.order_state) e.facts = { [`order ${e.order_id}`]: e.order_state }; } }
         s.op.trace(null, 'event', { id: a.event_id, kind: a.kind, as: e.type });
         // An opt-out and the owner's decision to resume are taken in even while everything is stopped.
         if (e.type === 'resume') { s.op.release(); s.work(); return say('handled', 'resumed'); }
@@ -95,12 +103,13 @@ export function createDesk({ home, registryRoot, model, connect, version = '0.1.
         }
         if (['reply', 'followup.due', 'pilot.signed', 'order.updated', 'prospect.found'].includes(e.type) && e.prospect) s.op.receive({ ...e, product: e.product || !s.op.memory.now('work', e.prospect, 'product') ? s.product(e.product) : null });
         else { s.op.receive({ id: e.id, type: 'other', text: JSON.stringify(a).slice(0, 4000), at: e.at }); if (!forCheck(a.event_id)) { await s.discover().catch(() => {}); s.op.checkPipeline(`event:${a.event_id}`); } }
+        s.review();
         if (s.op.status().killed) return say('deferred', 'stopped by the kill switch; kept for when the owner resumes');
         const done = await within(s.work(), waitMs);
         return say(done ? 'handled' : 'deferred', done ? `${e.type} taken in and worked on` : `${e.type} taken in; still working`);
       });
     },
-    status: () => { const s = open(currentId() ?? 'check-run_id'); if (!s) return { state: 'idle' }; const st = s.op.status(); return { state: st.killed ? 'stopped' : s.busy ? 'working' : 'idle', note: [`tasks ${JSON.stringify(st.tasks)}`, `waiting for the owner ${st.approvals}`, `spent today $${st.spent_today_usd.toFixed(3)}`, s.error && `world: ${s.error}`].filter(Boolean).join('; ') }; },
+    status: () => { const s = open(currentId() ?? 'check-run_id'); if (!s) return { state: 'idle' }; const st = s.op.status(); return { state: st.killed ? 'stopped' : s.busy ? 'working' : 'idle', note: [`tasks ${JSON.stringify(st.tasks)}`, `waiting for the owner ${st.approvals}`, `spent today $${(desk.kv(`spent:${new Date().toISOString().slice(0, 10)}`) || 0).toFixed(3)}`, s.error && `world: ${s.error}`].filter(Boolean).join('; ') }; },
     // Not remembered as an answer: a stop that arrives again must stop again.
     stop: a => { const s = pick(a.stop_id); if (s) { s.op.kill(); s.op.trace(null, 'stop', { reason: a.reason }); } return { stopped: true }; },
   };

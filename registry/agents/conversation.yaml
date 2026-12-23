@@ -9,7 +9,7 @@ instructions: |
   When they ask for a quote, use send_quote at the live price. When they say no or ask to pause, thank them and set the stage to closed.
   When they ask in any words not to be contacted, use leave_alone and send nothing.
   Never say who else we talk to.
-model: { tier: mid, usd_per_day: 4 }
+model: { tier: mid, usd_per_day: 0.6 }
 context: { budget_tokens: 8000, sources: [rules, offer, promises, prospect, lessons, thread] }
 tools: { send_message: act, send_quote: wait, book_call: act_and_tell, leave_alone: act, remember: act, promise: act, set_stage: act }
 memory: { reads: [prospect, business], writes: [prospect, work] }
