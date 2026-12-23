@@ -6,6 +6,9 @@ Each folder holds `summary.json`, `messages.json`, `traces/` by day and `memory/
 |---|---|---|---|---|---|---|
 | 01-before-fixes | f1d8aae | 15 | 0 | 145 | 25 | $0.063 |
 | 02-after-fixes | 7b07455 | 15 | 0 | 139 | 21 | $0.062 |
+| 03-rehearsal-live | the commit before this folder's | 14 | 0 | 142 | 16 | $0.082 |
+
+Run 03 went through the deployed service at its public address: signed calls in, the market's own MCP tools out, three kill -9 with systemd restarting the service. Two sends were repeated after a crash and recognised. Four of 260 events were answered "deferred" after the 25 second wait, with the work finishing afterwards. Reading it showed a lost sale: beatriz asked for a quote and three were refused because the agent misnamed the price. Fixed after the run and checked with a short real run. Also changed after it, not yet seen working: wen was told an earlier price "was wrong" when it had changed.
 
 Run 01 started just before commit f1d8aae, which differs from it only in how idle workers wait.
 

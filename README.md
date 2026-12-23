@@ -11,6 +11,7 @@ Node 22 or later. `npm install`, then:
 | `npm test` | all tests: the core, the front door over real HTTP, and four simulated weeks with a scripted model. About 10 seconds, no key needed |
 | `npm run check` | checks every registry entry against its schema |
 | `npm run week -- --out runs/one` | the four-week sales run with real models. `--days 3` for less, `--cap 0.5` to limit dollars, `--model scripted` for a free rehearsal |
+| `npm run rehearse -- --out var/reh --model scripted` | the same four weeks through the front door: the service as its own process, the market behind MCP, three kill -9. `--live` uses the deployed service and real models |
 | `npm start` | the front door Sim Hours calls (`operator` contract 1), on port 8790 |
 | `npm run owner -- list` | what waits for the owner. Also `status`, `approve <id>`, `reject <id> <why>`, `stop`, `resume` |
 
@@ -34,6 +35,8 @@ Two secrets, both read from files outside the repository: `OPENROUTER_KEY_FILE` 
 ## The market week
 
 `src/frontdoor/world.mjs` reads the world's tool list at the start of a session and picks a tool for each job: send, book, order, ask the owner, tell the owner, list prospects. `var/frontdoor.jsonl` shows what it picked, and `var/sessions/<run>/tools.json` holds the full list. If a pick is wrong, name the tool in `config/world-map.json`: `{"send": {"tool": "crm_send", "args": {"text": "body_md"}}}`. A job with no tool fails and goes to the owner.
+
+The daily model limit ($1, in `registry/owner/owner.yaml`) counts market days and real days, because a market can play a week in an afternoon.
 
 ## Credits
 

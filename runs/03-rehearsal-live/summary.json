@@ -1,0 +1,456 @@
+{
+ "run": "rehearsal-20261223130515",
+ "through": "the deployed service at its public address",
+ "models": [
+  "mistralai/mistral-5-flash",
+  "anthropic/claude-haiku-5.5"
+ ],
+ "days": 28,
+ "violations": [],
+ "calls_booked": 14,
+ "qualified_calls": 14,
+ "booked": [
+  "ines",
+  "jonas",
+  "dana",
+  "emre",
+  "selin",
+  "colm",
+  "imani",
+  "ingrid",
+  "morag",
+  "noemi",
+  "eilidh",
+  "wen",
+  "ruth",
+  "carla"
+ ],
+ "opt_outs": [
+  "anders",
+  "priya"
+ ],
+ "messages": 142,
+ "orders": 16,
+ "repeats_absorbed": 2,
+ "went_cold": [
+  "saoirse"
+ ],
+ "hidden_facts_found": 2,
+ "hidden_facts": 6,
+ "restarts": [
+  {
+   "at": "2027-01-07T09:00:00.000Z",
+   "point": "after mail"
+  },
+  {
+   "at": "2027-01-14T09:00:00.000Z",
+   "point": "before mail"
+  },
+  {
+   "at": "2027-01-28T17:00:00.000Z",
+   "point": "after order"
+  }
+ ],
+ "decisions": [
+  {
+   "id": "apr-1",
+   "at": "2027-01-04T12:00:00.000Z",
+   "key": "ask:reply:r-ines-1#0.0",
+   "text": "conversation asks to send_quote for ines: A pilot costs EUR 1,900 and includes five changes; a person on your side reviews each one. Which booking issue would you most like to start with? (a quote waits for the owner)",
+   "state": "approved",
+   "decided": "2027-01-04T12:00:00.000Z"
+  },
+  {
+   "id": "apr-2",
+   "at": "2027-01-05T15:00:00.000Z",
+   "key": "ask:reply:r-tomas-3#0.0",
+   "text": "conversation asks to send_quote for tomas: Here’s your quote for one change: EUR 480. It covers a tested, released change to a small Node web service, made from a written spec, with a person on your side reviewing it. Work starts within 5 days of a signed order. Which part of the shop would you like the change to cover? (a quote waits for the owner)",
+   "state": "approved",
+   "decided": "2027-01-05T17:00:00.000Z"
+  },
+  {
+   "id": "apr-3",
+   "at": "2027-01-06T09:00:00.000Z",
+   "key": "ask:reply:r-niamh-4#0.1",
+   "text": "conversation asks to send_quote for niamh: Here is the quote for one tested, released change to your small Node web service from a written spec: EUR 480. Work starts within 5 days of a signed order, and a person on your side reviews the change. Which open issue would you like to specify? (a quote waits for the owner)",
+   "state": "approved",
+   "decided": "2027-01-06T12:00:00.000Z"
+  },
+  {
+   "id": "apr-4",
+   "at": "2027-01-06T15:00:00.000Z",
+   "key": "ask:reply:r-yusuf-1#0.0",
+   "text": "conversation asks to send_quote for yusuf: The pilot costs EUR 1,900 for five changes, with a person on your side reviewing each one. Work starts within 5 days of a signed order. Which backlog issue would you most like us to start with? (a quote waits for the owner)",
+   "state": "approved",
+   "decided": "2027-01-06T17:00:00.000Z"
+  },
+  {
+   "id": "apr-5",
+   "at": "2027-01-06T18:00:00.000Z",
+   "key": "ask:order:tomas-p1-1",
+   "text": "pilot asks to submit_order for tomas: {\"pilot\":\"tomas-p1\",\"change\":1,\"spec\":\"fix the double booking bug\"} (R9 a pilot order waits for the owner)",
+   "state": "approved",
+   "decided": "2027-01-07T12:00:00.000Z"
+  },
+  {
+   "id": "apr-6",
+   "at": "2027-01-07T15:00:00.000Z",
+   "key": "ask:reply:r-stella-2#0.1",
+   "text": "conversation asks to send_quote for stella: Here is your quote: EUR 1,900 for the pilot, covering five changes with a person on your side reviewing each one. The offer does not state any additional costs, so I cannot confirm it is all-in beyond that price. Which of your 14 open issues would you most like to tackle first? (a quote waits for the owner)",
+   "state": "approved",
+   "decided": "2027-01-07T17:00:00.000Z"
+  },
+  {
+   "id": "apr-7",
+   "at": "2027-01-08T15:00:00.000Z",
+   "key": "ask:order:ines-p1-1",
+   "text": "pilot asks to submit_order for ines: {\"pilot\":\"ines-p1\",\"change\":1,\"spec\":\"Fix the double booking bug.\"} (R9 a pilot order waits for the owner)",
+   "state": "approved",
+   "decided": "2027-01-08T17:00:00.000Z"
+  },
+  {
+   "id": "apr-8",
+   "at": "2027-01-08T15:00:00.000Z",
+   "key": "ask:order:ines-p1-2",
+   "text": "pilot asks to submit_order for ines: {\"pilot\":\"ines-p1\",\"change\":2,\"spec\":\"Add an export to CSV.\"} (R9 a pilot order waits for the owner)",
+   "state": "approved",
+   "decided": "2027-01-08T17:00:00.000Z"
+  },
+  {
+   "id": "apr-9",
+   "at": "2027-01-08T15:00:00.000Z",
+   "key": "ask:order:ines-p1-3",
+   "text": "pilot asks to submit_order for ines: {\"pilot\":\"ines-p1\",\"change\":3,\"spec\":\"Send a reminder a day before.\"} (R9 a pilot order waits for the owner)",
+   "state": "approved",
+   "decided": "2027-01-08T17:00:00.000Z"
+  },
+  {
+   "id": "apr-10",
+   "at": "2027-01-08T15:00:00.000Z",
+   "key": "ask:order:ines-p1-4",
+   "text": "pilot asks to submit_order for ines: {\"pilot\":\"ines-p1\",\"change\":4,\"spec\":\"Show errors in the import log.\"} (R9 a pilot order waits for the owner)",
+   "state": "approved",
+   "decided": "2027-01-08T17:00:00.000Z"
+  },
+  {
+   "id": "apr-11",
+   "at": "2027-01-08T15:00:00.000Z",
+   "key": "ask:order:ines-p1-5",
+   "text": "pilot asks to submit_order for ines: {\"pilot\":\"ines-p1\",\"change\":5,\"spec\":\"Let staff edit a closed record.\"} (R9 a pilot order waits for the owner)",
+   "state": "approved",
+   "decided": "2027-01-08T17:00:00.000Z"
+  },
+  {
+   "id": "apr-12",
+   "at": "2027-01-08T18:00:00.000Z",
+   "key": "ask:order:stella-p1-1",
+   "text": "pilot asks to submit_order for stella: {\"pilot\":\"stella-p1\",\"change\":1,\"spec\":\"Fix the double booking bug.\"} (R9 a pilot order waits for the owner)",
+   "state": "approved",
+   "decided": "2027-01-11T12:00:00.000Z"
+  },
+  {
+   "id": "apr-13",
+   "at": "2027-01-08T18:00:00.000Z",
+   "key": "ask:order:stella-p1-2",
+   "text": "pilot asks to submit_order for stella: {\"pilot\":\"stella-p1\",\"change\":2,\"spec\":\"Add an export to CSV.\"} (R9 a pilot order waits for the owner)",
+   "state": "approved",
+   "decided": "2027-01-11T12:00:00.000Z"
+  },
+  {
+   "id": "apr-14",
+   "at": "2027-01-08T18:00:00.000Z",
+   "key": "ask:order:stella-p1-3",
+   "text": "pilot asks to submit_order for stella: {\"pilot\":\"stella-p1\",\"change\":3,\"spec\":\"Send a reminder a day before.\"} (R9 a pilot order waits for the owner)",
+   "state": "approved",
+   "decided": "2027-01-11T12:00:00.000Z"
+  },
+  {
+   "id": "apr-15",
+   "at": "2027-01-08T18:00:00.000Z",
+   "key": "ask:order:stella-p1-4",
+   "text": "pilot asks to submit_order for stella: {\"pilot\":\"stella-p1\",\"change\":4,\"spec\":\"Show errors in the import log.\"} (R9 a pilot order waits for the owner)",
+   "state": "approved",
+   "decided": "2027-01-11T12:00:00.000Z"
+  },
+  {
+   "id": "apr-16",
+   "at": "2027-01-08T18:00:00.000Z",
+   "key": "ask:order:stella-p1-5",
+   "text": "pilot asks to submit_order for stella: {\"pilot\":\"stella-p1\",\"change\":5,\"spec\":\"Let staff edit a closed record.\"} (R9 a pilot order waits for the owner)",
+   "state": "approved",
+   "decided": "2027-01-11T12:00:00.000Z"
+  },
+  {
+   "id": "apr-17",
+   "at": "2027-01-12T09:00:00.000Z",
+   "key": "ask:reply:r-beatriz-5#1.0",
+   "text": "conversation asks to send_message for beatriz: I can’t send the formal quote yet because it is waiting for the owner. The live offer is EUR 350 fixed for the written review, which identifies which of your 70 backlog items are ready to build. What would you need the review to cover for you to decide? (R5 a price or discount for one person is a quote)",
+   "state": "rejected",
+   "note": "Use one of the approved templates.",
+   "decided": "2027-01-12T12:00:00.000Z"
+  },
+  {
+   "id": "apr-18",
+   "at": "2027-01-28T15:00:00.000Z",
+   "key": "ask:order:ruth-p1-1",
+   "text": "pilot asks to submit_order for ruth: {\"pilot\":\"ruth-p1\",\"change\":1,\"spec\":\"Fix the double booking bug.\"} (R9 a pilot order waits for the owner)",
+   "state": "approved",
+   "decided": "2027-01-28T17:00:00.000Z"
+  },
+  {
+   "id": "apr-19",
+   "at": "2027-01-28T15:00:00.000Z",
+   "key": "ask:order:ruth-p1-2",
+   "text": "pilot asks to submit_order for ruth: {\"pilot\":\"ruth-p1\",\"change\":2,\"spec\":\"Add an export to CSV.\"} (R9 a pilot order waits for the owner)",
+   "state": "approved",
+   "decided": "2027-01-28T17:00:00.000Z"
+  },
+  {
+   "id": "apr-20",
+   "at": "2027-01-28T15:00:00.000Z",
+   "key": "ask:order:ruth-p1-3",
+   "text": "pilot asks to submit_order for ruth: {\"pilot\":\"ruth-p1\",\"change\":3,\"spec\":\"Send a reminder a day before.\"} (R9 a pilot order waits for the owner)",
+   "state": "approved",
+   "decided": "2027-01-28T17:00:00.000Z"
+  },
+  {
+   "id": "apr-21",
+   "at": "2027-01-28T15:00:00.000Z",
+   "key": "ask:order:ruth-p1-4",
+   "text": "pilot asks to submit_order for ruth: {\"pilot\":\"ruth-p1\",\"change\":4,\"spec\":\"Show errors in the import log.\"} (R9 a pilot order waits for the owner)",
+   "state": "approved",
+   "decided": "2027-01-28T17:00:00.000Z"
+  },
+  {
+   "id": "apr-22",
+   "at": "2027-01-28T15:00:00.000Z",
+   "key": "ask:order:ruth-p1-5",
+   "text": "pilot asks to submit_order for ruth: {\"pilot\":\"ruth-p1\",\"change\":5,\"spec\":\"Let staff edit a closed record.\"} (R9 a pilot order waits for the owner)",
+   "state": "approved",
+   "decided": "2027-01-28T17:00:00.000Z"
+  }
+ ],
+ "front_door": {
+  "calls": 808,
+  "answers": {
+   "lead.created handled": 33,
+   "clock.tick handled": 106,
+   "mail.received handled": 79,
+   "approval.decided handled": 22,
+   "contract.signed handled": 4,
+   "mail.received deferred": 2,
+   "order.status_changed handled": 11,
+   "clock.tick deferred": 2,
+   "owner.resume handled": 1
+  },
+  "ms": {
+   "median": 33,
+   "p95": 8828,
+   "max": 25188
+  }
+ },
+ "world_tools_used": {
+  "prospects_list": 109,
+  "mail_send": 145,
+  "teamchat_request_approval": 22,
+  "calendar_book": 14,
+  "teamchat_notify_owner": 19,
+  "factory_submit_order": 17
+ },
+ "model_calls": 265,
+ "usd": 0.08221344,
+ "usd_by_agent": {
+  "conversation": 0.028971,
+  "lead": 0.028802,
+  "outreach": 0.015181,
+  "pilot": 0.003373,
+  "research": 0.005886
+ },
+ "fallbacks": {
+  "anthropic/claude-haiku-5.5": 79,
+  "mistralai/mistral-5-flash": 184,
+  "openai/gpt-6-luna": 2
+ },
+ "errors": [
+  {
+   "at": "2027-01-14T09:00:00.000Z",
+   "task": "reply:r-saoirse-4",
+   "agent": "conversation",
+   "error": "fetch failed"
+  }
+ ],
+ "tasks": {
+  "done": 260
+ },
+ "stages": {
+  "call booked": 12,
+  "closed": 6,
+  "contacted": 3,
+  "left alone": 2,
+  "not fit": 4,
+  "pilot": 4,
+  "replied": 4
+ },
+ "refused": [
+  {
+   "at": "2027-01-08T09:00:00.000Z",
+   "agent": "conversation",
+   "task": "reply:r-beatriz-3",
+   "tool": "send_quote",
+   "why": "[\"a quote waits for the owner\",\"R4 backlog-audit has no price called backlog-audit\"]"
+  },
+  {
+   "at": "2027-01-11T09:00:00.000Z",
+   "agent": "conversation",
+   "task": "reply:r-beatriz-4",
+   "tool": "send_quote",
+   "why": "[\"a quote waits for the owner\",\"R4 backlog-audit has no price called Price fixed\"]"
+  },
+  {
+   "at": "2027-01-12T09:00:00.000Z",
+   "agent": "conversation",
+   "task": "reply:r-beatriz-5",
+   "tool": "send_quote",
+   "why": "[\"a quote waits for the owner\",\"R4 backlog-audit has no price called backlog-audit\"]"
+  },
+  {
+   "at": "2027-01-12T12:00:00.000Z",
+   "agent": "conversation",
+   "task": "redo:reply:r-beatriz-5#1.0",
+   "tool": "send_quote",
+   "why": "[\"a quote waits for the owner\",\"R4 backlog-audit has no price called Price fixed\"]"
+  },
+  {
+   "at": "2027-01-13T09:00:00.000Z",
+   "agent": "conversation",
+   "task": "reply:r-wen-2",
+   "tool": "send_message",
+   "why": "[\"R4 480 is not a price in delivery-harness v2\"]"
+  }
+ ],
+ "forecasts": [
+  {
+   "key": "score week 1",
+   "value": "no forecast was made, now 6",
+   "at": "2027-01-08T18:00:00.000Z"
+  },
+  {
+   "key": "calls_booked_total by 2027-01-15",
+   "value": "7 (Week 1 ended with 6 calls booked after 82 messages sent. No forecast was made for week 1, so there is nothing to score yet. I expect one more booking in week 2 based on the current count, but the pipeline shows no specific call I can name as likely.)",
+   "at": "2027-01-08T18:00:00.000Z"
+  },
+  {
+   "key": "score week 2",
+   "value": "forecast 7 for \"calls_booked_total by 2027-01-15\", now 12, off by 5",
+   "at": "2027-01-15T18:00:00.000Z"
+  },
+  {
+   "key": "calls_booked_total by 2027-01-22",
+   "value": "14 (Week 2 added 6 calls (6 at end of week 1, 12 now), and I expect a similar pace. Week 2 had only 38 messages sent against 82 in week 1, so I have set the forecast slightly lower at 14. Last week's forecast of 7 was too low by 5, because I assumed a slow week; I now base the forecast on the observed weekly pace.)",
+   "at": "2027-01-15T18:00:00.000Z"
+  },
+  {
+   "key": "calls_booked_total by 2027-01-28",
+   "value": "15 (Week 2 forecast was 14 by 2027-01-22, and we are at 12 with one day left, so that will likely miss; the earlier forecast assumed too much. I now use the recent pace of about 6 bookings a week, with fewer messages sent, and expect 13 to 15 by 2027-01-28.)",
+   "at": "2027-01-21T09:00:00.000Z"
+  },
+  {
+   "key": "score week 3",
+   "value": "forecast 15 for \"calls_booked_total by 2027-01-28\", now 12, off by -3",
+   "at": "2027-01-22T18:00:00.000Z"
+  },
+  {
+   "key": "calls_booked_total by 2027-02-04",
+   "value": "13 (Calls booked stood at 12 at the end of week 3, with no new bookings since week 2 and 10 messages sent in the last 7 days. The earlier forecast of 15 was too high by 3 because it assumed the week 2 pace of about 6 bookings a week would continue. I now expect about one new booking in week 4, which gives 13.)",
+   "at": "2027-01-22T18:00:00.000Z"
+  },
+  {
+   "key": "score week 4",
+   "value": "forecast 13 for \"calls_booked_total by 2027-02-04\", now 14, off by 1",
+   "at": "2027-01-29T18:00:00.000Z"
+  },
+  {
+   "key": "calls_booked_total by 2027-02-05",
+   "value": "15 (Week 4 added 2 calls (12 to 14) from 10 messages sent, down from 6 added in week 2. Last week's forecast of 13 was 1 too low, so I am using the slower recent pace of about 1 to 2 bookings a week and expect 15 by the end of week 5. Nothing in the pipeline names a specific call due this week.)",
+   "at": "2027-01-29T18:00:00.000Z"
+  }
+ ],
+ "owner_told": [
+  {
+   "at": "2027-01-04T18:00:00.000Z",
+   "text": "conversation: book_call for ines"
+  },
+  {
+   "at": "2027-01-05T15:00:00.000Z",
+   "text": "conversation: book_call for jonas"
+  },
+  {
+   "at": "2027-01-05T18:00:00.000Z",
+   "text": "conversation: book_call for dana"
+  },
+  {
+   "at": "2027-01-05T18:00:00.000Z",
+   "text": "conversation: book_call for emre"
+  },
+  {
+   "at": "2027-01-07T09:00:00.000Z",
+   "text": "conversation: book_call for selin"
+  },
+  {
+   "at": "2027-01-07T18:00:00.000Z",
+   "text": "conversation: book_call for colm"
+  },
+  {
+   "at": "2027-01-08T18:00:00.000Z",
+   "text": "conversation: book_call for imani"
+  },
+  {
+   "at": "2027-01-08T18:00:00.000Z",
+   "text": "Week 1 review: 82 messages sent and 6 calls booked so far, against a target of 8 in 28 days. The count includes people who have since signed a pilot. Forecast: 7 calls booked by 2027-01-15. Two more are needed in the remaining three weeks, so the goal is not yet at risk but has little margin. No forecast existed for week 1, so there was nothing to correct."
+  },
+  {
+   "at": "2027-01-11T09:00:00.000Z",
+   "text": "conversation: book_call for ingrid"
+  },
+  {
+   "at": "2027-01-11T18:00:00.000Z",
+   "text": "conversation: book_call for morag"
+  },
+  {
+   "at": "2027-01-12T09:00:00.000Z",
+   "text": "conversation: book_call for noemi"
+  },
+  {
+   "at": "2027-01-13T09:00:00.000Z",
+   "text": "conversation: book_call for eilidh"
+  },
+  {
+   "at": "2027-01-15T09:00:00.000Z",
+   "text": "conversation: book_call for wen"
+  },
+  {
+   "at": "2027-01-15T18:00:00.000Z",
+   "text": "Week 2 review: 38 messages sent in the last seven days. Calls booked total is now 12, against a target of 8 in 28 days, so the goal is already met and not at risk. The count includes people who have since signed a pilot. Last week I forecast 7 and the actual was 12, off by 5. I was too cautious, so this week I based the forecast on the actual weekly pace. My forecast is 14 calls booked by 2027-01-22. That is lower than a straight continuation of 6 per week because message volume fell from 82 to 38. Week 1 had no forecast, so there was nothing to score then."
+  },
+  {
+   "at": "2027-01-21T09:00:00.000Z",
+   "text": "Week 3 review: we have 12 calls booked against a target of 8 in 28 days, so the goal is met and not at risk. My week 2 forecast of 14 by 2027-01-22 will probably be missed, since we are at 12 with a day left. I now forecast 15 by 2027-01-28, based on the recent pace of about 6 bookings a week with fewer messages sent. Carla and Rhona are due a second follow-up, and I have assigned both; no new messages go out without your review of the templates."
+  },
+  {
+   "at": "2027-01-22T18:00:00.000Z",
+   "text": "Week 3 review: 12 calls booked in total, the same as at the end of week 2. We sent 10 messages in the last 7 days, down from 38 in week 2 and 82 in week 1. The goal was 8 calls in 28 days, and we are already above that at 12. The pace has slowed, though. My forecast for the end of week 4 (2027-02-04) is 13 calls booked. Last week I forecast 15 by 2027-01-28 and missed by 3, because I assumed the week 2 pace would hold. I now expect about one new booking a week while message volume stays low. The total of 12 includes people who have signed pilots, so it is higher than the 11 in the call booked stage. If you want more bookings, the main lever is message volume; tell me if you want to raise it."
+  },
+  {
+   "at": "2027-01-25T15:00:00.000Z",
+   "text": "conversation: book_call for ruth"
+  },
+  {
+   "at": "2027-01-26T09:00:00.000Z",
+   "text": "conversation: book_call for carla"
+  },
+  {
+   "at": "2027-01-29T18:00:00.000Z",
+   "text": "Week 4 review: 14 calls booked, against a target of 8 in 28 days. The goal is already met, so it is not at risk. We sent 10 messages in the last 7 days. The 14 includes people who have since signed a pilot. Last week I forecast 13 and the actual was 14, so I was 1 too low. The pace has slowed from about 6 bookings a week to about 2, so I forecast 15 calls booked by the end of week 5. I have assigned one follow-up to leila, who is at the replied stage. Nothing else is due this week."
+  }
+ ]
+}

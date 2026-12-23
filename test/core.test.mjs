@@ -216,3 +216,10 @@ test('two people cannot have the same call time, and agents see what is taken', 
   for (const p of ['ines', 'selin']) { s.op.receive({ id: p, type: 'reply', prospect: p, text: 'Thursday at 14:00?', product: P }); await s.op.tick(); }
   assert.match(s.asked.at(-1).context, /already taken: 2026-12-03T14:00/); assert.deepEqual(s.w.sent.map(m => m.to), ['ines'], 'selin is not told of a call she does not have'); assert.equal(s.store.all("SELECT * FROM effects WHERE tool='book_call'").length, 1);
 });
+
+test('a quote with a loose price name reaches the owner when only one price can be meant, never with a wrong number', async () => {
+  for (const [product, item, price, waiting] of [['backlog-audit', 'Price fixed', 350, 1], ['backlog-audit', 'backlog-audit', 300, 0], [P, 'change', 480, 0]]) {
+    const s = setup({ model: () => [{ tool: 'send_quote', args: { text: `EUR ${price}`, item, price } }] });
+    s.op.receive({ id: 'r1', type: 'reply', prospect: 'beatriz', text: 'Quote?', product }); await s.op.tick(); assert.equal(s.op.pending().length, waiting, item);
+  }
+});

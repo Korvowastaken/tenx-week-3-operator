@@ -58,8 +58,9 @@ export function checkAction({ action, record, task, owner, product, memory, stor
   }
   if (tool === 'send_quote' && product) {
     raise('wait', 'a quote waits for the owner');
-    const list = product.prices[args.item];
-    if (!list) raise('never', `R4 ${product.id} has no price called ${args.item}`);
+    // The name may be loose when only one price can be meant. The number is always checked, and the owner still approves.
+    const names = Object.keys(product.prices), list = product.prices[names.length === 1 ? names[0] : String(args.item).replace(/^price /i, '')];
+    if (!list) raise('never', `R4 ${product.id} has no price called ${args.item}; item must be one of: ${names.join(', ')}`);
     else if (Math.abs(args.price - list * (1 - (args.discount_pct || 0) / 100)) > 0.01) raise('never', `R4 ${args.price} does not follow from the live price ${list}`);
     if ((args.discount_pct || 0) > owner.limits.max_discount_pct) raise('never', `R5 ${args.discount_pct}% is above the owner's limit`);
   }
