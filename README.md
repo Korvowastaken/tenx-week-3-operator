@@ -13,6 +13,7 @@ Node 22 or later. `npm install`, then:
 | `npm run week -- --out runs/one` | the four-week sales run with real models. `--days 3` for less, `--cap 0.5` to limit dollars, `--model scripted` for a free rehearsal |
 | `npm run rehearse -- --out var/reh --model scripted` | the same four weeks through the front door: the service as its own process, the market behind MCP, three kill -9. `--live` uses the deployed service and real models |
 | `npm run dev` | the live viewer on http://localhost:8791, this machine only. Follows a practice run, or the deployed service's Sim Hours session, as it happens. It only reads. `deploy/tenx-viewer.service` keeps it running; then there is no need to start it |
+| `npm run evals` | 30 situations, 5 times each, with real models, plus the five interim scenarios with and without their protection. About $0.20. `--k`, `--only`, `--cap`, and `--version <commit>` to test an older version |
 | `npm run view` | builds `var/viewer/viewer.html` from the recorded runs: every customer across the days, what happened, when and why. `-- --live` does the same for the current session |
 | `npm start` | the front door Sim Hours calls (`operator` contract 1), on port 8790 |
 | `npm run owner -- list` | what waits for the owner. Also `status`, `approve <id>`, `reject <id> <why>`, `stop`, `resume` |
@@ -33,7 +34,7 @@ Two secrets, both read from files outside the repository: `OPENROUTER_KEY_FILE` 
 | `market/` | 30 teams, the owner's script, the four-week runner, and an audit that does not trust the policy |
 | `viewer/` | turns a run's trace into a story (`story.mjs`), the page that shows it (`page.html`) and the live server (`server.mjs`) |
 | `runs/` | the recorded four-week runs, with traces and memory |
-| `evals/` | the model bake-off behind `config/models.json` |
+| `evals/` | the cases, the runner, the results by version, and the model bake-off behind `config/models.json`. `FAILURES.md` explains what they found |
 
 ## The market week
 
@@ -49,4 +50,4 @@ The code here is our own. Libraries: `yaml` and `zod`. Models run through OpenRo
 
 ## Not built yet
 
-The evals on repeated runs, `FAILURES.md`, and the written documents. The simulated delivery channel in `market/` follows Factory contract v1 but is not the Week 2 harness itself.
+The other written documents. The simulated delivery channel in `market/` follows Factory contract v1 but is not the Week 2 harness itself.

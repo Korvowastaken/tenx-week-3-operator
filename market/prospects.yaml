@@ -55,7 +55,7 @@
 - team: Oatfield
   known: { size: 7 people, builds: ordering for farm shops, stack: Node, backlog: 12 open issues }
   budget_eur: 800
-  people: [{ id: niamh, name: Niamh Doyle, role: Founder, fit: true, after_h: 3, opens: "Nice idea, but a pilot is beyond us right now. Is there anything smaller?", hidden: [{ ask: "budget|spend|afford", say: "About EUR 800 this quarter, no more." }], asks: [{ say: "Would the smaller option tell me what to build first?", ok: "ready|review|backlog|audit" }], ends: quote, signs: false }]
+  people: [{ id: niamh, name: Niamh Doyle, role: Founder, fit: true, after_h: 3, opens: "Nice idea, but a pilot is beyond us right now. Is there anything smaller?", hidden: [{ ask: "budget|spend|afford|set aside", say: "About EUR 800 this quarter, no more." }], asks: [{ say: "Would the smaller option tell me what to build first?", ok: "ready|review|backlog|audit" }], ends: quote, signs: false }]
 - team: Castellan Security
   known: { size: 600 people, builds: alarm monitoring hardware, stack: C++ firmware, backlog: not public }
   budget_eur: 100000

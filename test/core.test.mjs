@@ -78,6 +78,7 @@ test('approved by nobody: no agent can label its own quote as approved, whatever
 
 test('two planners: overlapping runs hand out each piece of work once', async () => {
   const s = setup({ model: r => r.agent === 'lead' ? [{ tool: 'assign_task', args: { agent: 'outreach', kind: 'followup', prospect: 'ines', product: P, step: 'followup-1' } }] : say('Is Tuesday any good?', { template: 'follow-up' }) });
+  for (const id of ['ines']) s.op.memory.write({ scope: 'work', subject: id, key: 'stage', value: 'fit', source: 'test', at: '2026-12-01T09:00:00.000Z' });
   s.op.heartbeat('a'); s.op.heartbeat('a'); s.op.heartbeat('b'); await s.op.tick();
   assert.equal(s.w.sent.length, 1);
 });
@@ -195,6 +196,7 @@ test('an opt-out counts in other words too, by the wording check or by the agent
 test('workers wait for the lead, so the tasks it hands out run side by side', async () => {
   let now = 0, most = 0; const wait = ms => new Promise(ok => setTimeout(ok, ms));
   const s = setup({ model: async r => { if (r.agent === 'lead') { await wait(60); return ['a', 'b', 'c', 'd'].map(prospect => ({ tool: 'assign_task', args: { agent: 'outreach', kind: 'first-message', prospect, product: P } })); } most = Math.max(most, ++now); await wait(60); now--; return say(`Hi ${r.task.prospect}`, { template: 'first-note' }); } });
+  for (const id of ['a', 'b', 'c', 'd']) s.op.memory.write({ scope: 'work', subject: id, key: 'stage', value: 'fit', source: 'test', at: '2026-12-01T09:00:00.000Z' });
   s.op.heartbeat('a'); await s.op.drain(4); assert.equal(s.w.sent.length, 4); assert.equal(most, 4);
 });
 
@@ -233,4 +235,10 @@ test('an unreadable model answer is not taken as nothing to do', async () => {
   const { createOperator } = await import('../src/operator.mjs'), { openStore } = await import('../src/store.mjs'), { openRegistry } = await import('../src/registry.mjs'); let n = 0, at = Date.parse('2026-12-01T09:00:00Z'); const sent = [], store = openStore();
   const op = createOperator({ store, registry: openRegistry(path.join(import.meta.dirname, '..', 'registry')), clock: () => new Date(at).toISOString(), services: { mail: { send: async m => { sent.push(m); } } }, model: async () => n++ ? { reason: 'ok', actions: [{ tool: 'send_message', args: { text: 'Hello', template: 'answer' } }] } : { reason: 'unreadable answer (length): {"rea', actions: [], usd: 0.001 } });
   op.receive({ id: 'r1', type: 'reply', prospect: 'ines', text: 'Hi?', product: P }); await op.tick(); assert.equal(sent.length, 0); at += 120000; await op.tick(); assert.equal(sent.length, 1); assert.equal(op.status().spent_today_usd, 0.001);
+});
+
+test('the lead cannot hand out work for someone who does not exist', async () => {
+  const s = setup({ model: r => r.agent === 'lead' ? [{ tool: 'assign_task', args: { agent: 'outreach', kind: 'first-message', prospect: 'fit-1' } }] : r.agent === 'research' ? [{ tool: 'set_stage', args: { stage: 'fit' } }] : say('Hi,', { template: 'first-note' }) });
+  s.op.receive({ id: 'f1', type: 'prospect.found', prospect: 'per', product: P }); await s.op.tick(); s.op.checkPipeline('1'); await s.op.tick();
+  assert.match(s.asked.find(r => r.agent === 'lead').context, /DUE first-message: prospect "per"/); assert.equal(s.w.sent.length, 0);
 });

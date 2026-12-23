@@ -14,6 +14,7 @@
   "rehearse": "node --no-warnings market/rehearsal.mjs",
   "dev": "node --no-warnings viewer/server.mjs",
   "view": "node --no-warnings viewer/build.mjs",
+  "evals": "node --no-warnings evals/run.mjs",
   "week": "node --no-warnings market/week.mjs"
  },
  "dependencies": {

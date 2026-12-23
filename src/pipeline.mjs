@@ -28,7 +28,7 @@ export function pipelineLines(rows, limit = 15) {
   const n = {}; for (const r of rows) n[r.stage] = (n[r.stage] || 0) + 1;
   const due = rows.filter(r => r.due);
   return [`Stages: ${Object.entries(n).map(([k, v]) => `${k} ${v}`).join(', ') || 'no prospects yet'}`,
-    ...due.slice(0, limit).map(r => `DUE ${r.due}: ${r.prospect} (product ${r.product}, stage ${r.stage}, sent ${r.sent}, replies ${r.replies}, follow-ups ${r.followups}${r.days === null ? '' : `, last message ${r.days} days ago`})`),
+    ...due.slice(0, limit).map(r => `DUE ${r.due}: prospect "${r.prospect}" (product ${r.product}, stage ${r.stage}, sent ${r.sent}, replies ${r.replies}, follow-ups ${r.followups}${r.days === null ? '' : `, last message ${r.days} days ago`})`),
     ...(due.length > limit ? [`${due.length - limit} more are due and will be shown next time.`] : [])];
 }
 

@@ -54,6 +54,8 @@ export function checkAction({ action, record, task, owner, product, memory, stor
     if (!KINDS.includes(args.kind)) raise('never', `the kinds of work are ${KINDS.join(', ')}`);
     if (!args.prospect) raise('never', 'a task needs a prospect');
     else if (memory.optedOut(args.prospect)) raise('never', 'R3 this person asked to be left alone');
+    // A planner can misread a name. Work is only ever for someone the market really showed us.
+    else if (!memory.now('work', args.prospect, 'stage')) raise('never', `there is no prospect called ${String(args.prospect).slice(0, 60)}; use the id in quotes on the DUE line`);
     if (args.kind === 'first-message' && store.get("SELECT 1 FROM messages WHERE prospect=? AND direction='out'", args.prospect)) raise('never', 'the first message was already sent');
   }
   if (tool === 'send_quote' && product) {
