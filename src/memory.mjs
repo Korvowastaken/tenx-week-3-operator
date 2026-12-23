@@ -23,7 +23,7 @@ export function openMemory(store) {
       const theirs = 'SELECT id FROM tasks WHERE prospect=?';
       store.run(`UPDATE checkpoints SET plan='[]' WHERE task IN (${theirs})`, subject);
       store.run(`UPDATE effects SET args='{}', result='{}' WHERE substr(key,1,instr(key||'#','#')-1) IN (${theirs}) OR key IN (SELECT id FROM approvals WHERE task IN (${theirs}))`, subject, subject);
-      store.run(`UPDATE approvals SET args='{}', state=CASE state WHEN 'pending' THEN 'void' ELSE state END WHERE task IN (${theirs})`, subject);
+      store.run(`UPDATE approvals SET args='{}', state=CASE WHEN state IN ('pending','sending') THEN 'void' ELSE state END WHERE task IN (${theirs})`, subject);
       store.run(`UPDATE traces SET detail='{}' WHERE task IN (${theirs})`, subject);
       store.run("UPDATE tasks SET state='cancelled' WHERE prospect=? AND state IN ('queued','waiting')", subject);
     },

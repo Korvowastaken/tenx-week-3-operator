@@ -31,7 +31,7 @@ export function translate({ event_id, kind, payload = {}, virtual_now }) {
 
 const unfinished = (s, who) => s.store.get("SELECT 1 FROM tasks WHERE prospect=? AND state IN ('queued','running') AND due<=?", who, s.store.kv('clock'));
 
-export function createDesk({ home, registryRoot, model, connect, version = '0.1.0', waitMs = 25000, sync = 'FULL', workers = 8, log = () => {} }) {
+export function createDesk({ home, registryRoot, model, connect, version = '0.1.0', waitMs = 25000, retryMs = 5000, sync = 'FULL', workers = 8, log = () => {} }) {
   fs.mkdirSync(home, { recursive: true, mode: 0o700 });
   const desk = openStore(path.join(home, 'desk.db'), { sync }), sessions = new Map();
   const safe = id => String(id).replace(/[^\w.-]/g, '_').slice(0, 100);
@@ -44,11 +44,11 @@ export function createDesk({ home, registryRoot, model, connect, version = '0.1.
     // The daily limit counts real days as well: a market can play a week in an afternoon, and the key pays in real money.
     const today = () => `spent:${new Date().toISOString().slice(0, 10)}`, metered = async r => { const o = await model(r); desk.kv(today(), (desk.kv(today()) || 0) + (o.usd || 0)); return o; };
     const s = { id, dir, store, start, services: null, busy: 0, error: null };
-    const link = () => (s.link ??= connect({ world: start.world, dir, log }).then(v => { s.services = v; s.error = null; return v; }).catch(e => { s.link = null; s.error = String(e.message || e); log('world', { run: id, error: s.error }); throw e; }));
+    const link = () => (s.link ??= connect({ world: start.world, dir, log }).then(v => { s.services = v; s.error = null; return v; }).catch(e => { s.link = null; s.error = String(e.message || e); log('world', { run: id, error: s.error }); e.undone = true; throw e; }));
     const via = (group, fn) => async (...a) => (await link())[group][fn](...a);
     s.registry = openRegistry(path.join(dir, 'registry'));
     s.op = createOperator({ store, registry: s.registry, model: metered, spentReal: () => desk.kv(today()) || 0, clock: () => store.kv('clock') || new Date().toISOString(),
-      services: { mail: { send: via('mail', 'send') }, calendar: { book: via('calendar', 'book') }, delivery: { submitOrder: via('delivery', 'submitOrder') }, owner: { tell: t => via('owner', 'tell')(t).catch(() => {}), ask: a => via('owner', 'ask')(a).catch(() => {}) } } });
+      services: { earlier: async (...a) => (await link()).earlier?.(...a) ?? 'unknown', mail: { send: via('mail', 'send') }, calendar: { book: via('calendar', 'book') }, delivery: { submitOrder: via('delivery', 'submitOrder') }, owner: { tell: t => via('owner', 'tell')(t).catch(() => {}), ask: via('owner', 'ask') } } });
     s.advance = to => { if (to && !Number.isNaN(Date.parse(to))) { const t = new Date(to).toISOString(); if (!store.kv('clock') || t > store.kv('clock')) store.kv('clock', t); } };
     s.product = named => { const live = s.registry.products(); return live.find(p => p.id === named)?.id ?? live.find(p => p.id === 'delivery-harness')?.id ?? live[0]?.id; };
     /** Read the market's own list of prospects, when it has one. */
@@ -57,7 +57,14 @@ export function createDesk({ home, registryRoot, model, connect, version = '0.1.
       const got = await list(); const rows = Array.isArray(got) ? got : Object.values(got || {}).find(Array.isArray) || [];
       for (const r of rows) { const who = first(r, ['id', ...WHO]); if (who) s.op.receive({ id: `found:${who}`, type: 'prospect.found', prospect: who, product: s.product(r.product), facts: r }); }
     };
-    s.work = () => { s.busy++; return s.op.drain(workers).then(async () => { if (s.op.checkPipeline(`due:${store.kv('clock')}`)) await s.op.drain(workers); }).catch(e => log('work', { run: id, error: String(e?.message || e) })).finally(() => { s.busy--; }); };
+    s.work = () => { s.busy++; return s.op.drain(workers).then(async () => { if (s.op.checkPipeline(`due:${store.kv('clock')}`)) await s.op.drain(workers); }).catch(e => log('work', { run: id, error: String(e?.message || e) })).finally(() => { s.busy--; again(); }); };
+    /** While a service is down no event may come to wake us, so what it holds up is tried again in real time, more slowly each time. */
+    let timer = null, pause = retryMs;
+    const again = () => {
+      if (!s.op.stalled()) { pause = retryMs; return; }
+      if (timer || currentId() !== id) return;
+      timer = setTimeout(() => { timer = null; if (currentId() !== id || s.op.status().killed) return; s.op.retry(); s.work(); }, pause); timer.unref(); pause = Math.min(pause * 2, 60000);
+    };
     /** Near the end of each market week the lead reviews the goal and makes a forecast. */
     s.review = () => { const n = Math.floor((Date.parse(store.kv('clock')) - Date.parse(start.virtual_now) + 2.6 * 86400000) / (7 * 86400000)); if (n > (store.kv('reviewed') || 0)) { store.kv('reviewed', n); s.op.weekly(n); } };
     /** An order's news may name only the order. We know who asked for it. */
@@ -101,7 +108,7 @@ export function createDesk({ home, registryRoot, model, connect, version = '0.1.
           const p = wanted ? waiting.find(x => x.id === wanted || `ask:${x.id}` === wanted || s.store.kv(`asked:${wanted}`) === x.id) : theirs.length === 1 ? theirs[0] : null;
           if (!p) return say('deferred', 'no matching request is waiting');
           const yes = /^(approved?|yes|true|accepted?|granted)$/i.test(first(a.payload, ['decision', 'status', 'outcome', 'approved']) ?? '') || /approved|granted/i.test(a.kind);
-          const r = await s.op.decide(p.id, yes ? 'approve' : 'reject', first(a.payload, ['note', 'reason', 'comment']) ?? ''); s.work(); return say(r.status === 'held' ? 'deferred' : 'handled', `${p.tool}: ${r.status}`);
+          const r = await s.op.decide(p.id, yes ? 'approve' : 'reject', first(a.payload, ['note', 'reason', 'comment']) ?? ''); s.work(); return say(['held', 'sending'].includes(r.status) ? 'deferred' : 'handled', `${p.tool}: ${{ held: 'decision kept; it is carried out when the owner resumes', sending: 'decision kept; it is carried out when the service is back' }[r.status] ?? r.status}`);
         }
         if (['reply', 'followup.due', 'pilot.signed', 'order.updated', 'prospect.found'].includes(e.type) && e.prospect) s.op.receive({ ...e, product: e.product || !s.op.memory.now('work', e.prospect, 'product') ? s.product(e.product) : null });
         else { s.op.receive({ id: e.id, type: 'other', text: JSON.stringify(a).slice(0, 4000), at: e.at }); if (!forCheck(a.event_id)) { await s.discover().catch(() => {}); s.op.checkPipeline(`event:${a.event_id}`); } }
@@ -110,6 +117,7 @@ export function createDesk({ home, registryRoot, model, connect, version = '0.1.
         // The caller waits for this person's work, not for everyone else's.
         const all = s.work().then(() => true), mine = async () => { while (unfinished(s, e.prospect)) await new Promise(ok => setTimeout(ok, 50)); };
         const done = await within(e.prospect ? Promise.race([all, mine()]) : all, waitMs);
+        if (done && e.prospect && s.op.stalled(e.prospect)) return say('deferred', `${e.type} taken in; a service is down and it is tried again until it is back`);
         return say(done ? 'handled' : 'deferred', done ? `${e.type} taken in and worked on` : `${e.type} taken in; still working`);
       });
     },

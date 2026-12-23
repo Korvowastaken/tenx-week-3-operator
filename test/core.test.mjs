@@ -223,3 +223,14 @@ test('a quote with a loose price name reaches the owner when only one price can 
     s.op.receive({ id: 'r1', type: 'reply', prospect: 'beatriz', text: 'Quote?', product }); await s.op.tick(); assert.equal(s.op.pending().length, waiting, item);
   }
 });
+
+test('a choice not to write is kept, told once, and not asked again; an unreadable answer is tried again', async () => {
+  const s = setup({ model: r => r.agent === 'outreach' ? [] : r.agent === 'research' ? [{ tool: 'set_stage', args: { stage: 'fit' } }] : [{ tool: 'assign_task', args: { agent: 'outreach', kind: 'first-message', prospect: 'priya' } }] });
+  s.op.receive({ id: 'f1', type: 'prospect.found', prospect: 'priya', product: P }); await s.op.tick();
+  assert.ok(s.op.checkPipeline('1')); await s.op.tick(); assert.equal(s.store.get("SELECT state FROM tasks WHERE kind='first-message'").state, 'declined'); assert.ok(!s.op.checkPipeline('2'));
+});
+test('an unreadable model answer is not taken as nothing to do', async () => {
+  const { createOperator } = await import('../src/operator.mjs'), { openStore } = await import('../src/store.mjs'), { openRegistry } = await import('../src/registry.mjs'); let n = 0, at = Date.parse('2026-12-01T09:00:00Z'); const sent = [], store = openStore();
+  const op = createOperator({ store, registry: openRegistry(path.join(import.meta.dirname, '..', 'registry')), clock: () => new Date(at).toISOString(), services: { mail: { send: async m => { sent.push(m); } } }, model: async () => n++ ? { reason: 'ok', actions: [{ tool: 'send_message', args: { text: 'Hello', template: 'answer' } }] } : { reason: 'unreadable answer (length): {"rea', actions: [], usd: 0.001 } });
+  op.receive({ id: 'r1', type: 'reply', prospect: 'ines', text: 'Hi?', product: P }); await op.tick(); assert.equal(sent.length, 0); at += 120000; await op.tick(); assert.equal(sent.length, 1); assert.equal(op.status().spent_today_usd, 0.001);
+});

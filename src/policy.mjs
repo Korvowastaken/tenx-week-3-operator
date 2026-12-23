@@ -40,7 +40,7 @@ export function checkAction({ action, record, task, owner, product, memory, stor
     }
   }
   if (tool === 'send_message') {
-    if (store.get("SELECT 1 FROM approvals WHERE task=? AND tool='submit_order' AND state='pending'", task.id)) raise('never', 'R9 the orders still wait for the owner, so there is nothing to tell the customer yet');
+    if (store.get("SELECT 1 FROM approvals WHERE task=? AND tool='submit_order' AND state IN ('pending','sending')", task.id)) raise('never', 'R9 the orders still wait for the owner, so there is nothing to tell the customer yet');
     if (!owner.approved_templates.includes(args.template)) raise('wait', `R6 template ${args.template} is not approved`);
     if (args.discount_pct || args.price != null) raise('wait', 'R5 a price or discount for one person is a quote');
     if (task.kind === 'followup') {

@@ -7,31 +7,41 @@ const ROLES = {
   order: /(submit|place|create|start)_(order|pilot)|(order|pilot|delivery)\w*_(submit|place|create|start)/i,
   ask: /request_approval|approval\w*_(request|create|submit)|ask_owner/i,
   tell: /(owner|teamchat|report)\w*_(notify|tell|post|report|update)|(notify|tell|report_to)_owner/i,
+  // Read back what an earlier try did, for a tool that takes no key.
+  sent: /(mail|message|email|inbox|outbox)\w*_(search|list|find|history|sent)|(search|list|find)_(sent|outbox|mails?|messages|emails)/i,
+  booked: /calendar\w*_(list|search|events)|(list|search)_(calendar|calls|meetings|events)/i,
   find: /(list|search|find)_(prospects?|leads?|contacts?|people|companies)|(prospects?|leads?|crm|contacts?|market)\w*_(list|search|find)/i,
 };
 const SAME = {
   to: ['to', 'recipient', 'prospect_id', 'person_id', 'persona_id', 'contact_id', 'lead_id', 'prospect', 'who', 'attendee'], text: ['text', 'body', 'message', 'content', 'summary', 'reason', 'note', 'description'], subject: ['subject', 'title'],
-  key: ['idempotency_key', 'request_key', 'key', 'request_id'], slot: ['slot', 'slot_id', 'start', 'starts_at', 'time', 'when', 'at'], order_id: ['order_id'], spec: ['spec', 'request_text', 'details'], amount: ['amount', 'price'], channel: ['channel'],
+  key: ['idempotency_key', 'request_key', 'key', 'request_id'], slot: ['slot', 'slot_id', 'start', 'starts_at', 'time', 'when', 'at'], order_id: ['order_id'], spec: ['spec', 'request_text', 'details'], amount: ['amount', 'price'], channel: ['channel'], query: ['query', 'q', 'search'],
 };
+/** What a failure means for the work. outage: the service is down, so try again for as long as it takes. undone: the action
+ *  certainly did not happen. A 503 is not "undone": a service can do the work and lose the answer. */
+const failure = (message, marks) => Object.assign(new Error(message), marks);
+const byStatus = s => ({ outage: s >= 500 || s === 429 || s === 408, undone: s < 500 && s !== 408 });
+const byText = t => { const outage = /time.?out|timed out|deadline exceeded|service.?unavailable|temporar(?:y|ily)|overload|rate.?limit|too many requests|internal.?error|outage|"(?:status|code)":\s*(?:5\d\d|429)\b/i.test(t); return { outage, undone: !outage || /rate.?limit|too many requests/i.test(t) }; };
+const NEVER_LEFT = new Set(['ECONNREFUSED', 'ENOTFOUND', 'EAI_AGAIN', 'UND_ERR_CONNECT_TIMEOUT']);
 const unwrap = r => {
   let v = r?.structuredContent; if (v === undefined) { const t = r?.content?.find(c => c.type === 'text')?.text ?? ''; try { v = JSON.parse(t); } catch { v = { text: t }; } }
   const data = v?.data ?? v, inner = data?.response ?? data;
   const bad = r?.isError || v?.ok === false || data?.status === 'error' || (inner && typeof inner === 'object' && typeof inner.error === 'string' && inner.error);
-  if (bad) throw new Error(`world: ${JSON.stringify(v?.error ?? inner?.error ?? inner ?? 'error').slice(0, 200)}`);
+  if (bad) throw failure(`world: ${JSON.stringify(v?.error ?? inner?.error ?? inner ?? 'error').slice(0, 200)}`, byText(JSON.stringify(v ?? r)));
   return inner;
 };
 
 export function worldClient({ url, token, fetchImpl = fetch, timeoutMs = 30000 }) {
   let session = null, protocol = null, n = 0;
   async function rpc(method, params, note = false) {
+    const lost = e => { throw failure(`world ${method}: ${e.message}`, { outage: true, undone: NEVER_LEFT.has(e.cause?.code) }); };
     const r = await fetchImpl(url, { method: 'POST', signal: AbortSignal.timeout(timeoutMs), body: JSON.stringify({ jsonrpc: '2.0', method, params, ...(note ? {} : { id: ++n }) }),
-      headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream', ...(token ? { authorization: `Bearer ${token}` } : {}), ...(session ? { 'mcp-session-id': session } : {}), ...(protocol ? { 'mcp-protocol-version': protocol } : {}) } });
+      headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream', ...(token ? { authorization: `Bearer ${token}` } : {}), ...(session ? { 'mcp-session-id': session } : {}), ...(protocol ? { 'mcp-protocol-version': protocol } : {}) } }).catch(lost);
     session = r.headers.get('mcp-session-id') || session;
-    if (!r.ok) throw new Error(`world ${method}: HTTP ${r.status}`);
+    if (!r.ok) throw failure(`world ${method}: HTTP ${r.status}`, byStatus(r.status));
     if (note) return null;
-    const text = await r.text();
+    const text = await r.text().catch(lost);
     const msg = (r.headers.get('content-type') || '').includes('event-stream') ? text.split('\n').filter(l => l.startsWith('data:')).map(l => { try { return JSON.parse(l.slice(5)); } catch { return null; } }).find(m => m && ('result' in m || 'error' in m)) : JSON.parse(text);
-    if (!msg || msg.error) throw new Error(`world ${method}: ${String(msg?.error?.message ?? 'no answer').slice(0, 200)}`);
+    if (!msg || msg.error) throw failure(`world ${method}: ${String(msg?.error?.message ?? 'no answer').slice(0, 200)}`, msg ? byText(JSON.stringify(msg.error)) : { outage: true, undone: false });
     return msg.result;
   }
   return {
@@ -63,14 +73,35 @@ export function fill({ tool, args, fixed }, ours) {
   return out;
 }
 
+/** Whether an answer holds a record about this person that passes the test. Sibling records are never mixed. */
+function holds(node, who, test, about = false) {
+  if (!node || typeof node !== 'object') return false;
+  const kids = Object.values(node), own = kids.flatMap(v => (Array.isArray(v) ? v.filter(x => typeof x === 'string') : typeof v === 'string' ? [v] : []));
+  about ||= own.some(v => v === who || v.includes(`<${who}>`));
+  return (about && own.some(test)) || kids.some(v => (Array.isArray(v) ? v.some(x => holds(x, who, test, about)) : holds(v, who, test, about)));
+}
+const flat = t => String(t).replace(/\s+/g, ' ').trim(), when = t => Date.parse(/T\d\d:\d\d(:\d\d)?$/.test(t) ? `${t}Z` : t);
+
 export function worldServices({ client, bound, log = () => {} }) {
   const use = async (role, ours) => { const b = bound[role]; if (!b) throw new Error(`this world has no tool to ${role}`); return client.call(b.tool.name, fill(b, ours)); };
   const soft = async (role, ours) => { if (!bound[role]) return; try { return await use(role, ours); } catch (e) { log('owner_channel', { role, error: e.message }); } };
+  const takes = (role, field) => { const b = bound[role]; return !!b && !!(b.args[field] || SAME[field].some(k => k in (b.tool.inputSchema?.properties || {}))); };
+  /** An earlier try has no known result. 'safe': sending again under the same key cannot repeat it. 'yes': the world shows it
+   *  happened. 'unknown': anything else; a search that finds nothing proves nothing. look: ask the world even when it is safe. */
+  async function earlier({ tool, to, text, slot }, { look = false } = {}) {
+    const role = { book_call: 'book', submit_order: 'order' }[tool] ?? 'send', safe = takes(role, 'key') || (role === 'order' && takes(role, 'order_id'));
+    if (safe && !look) return 'safe';
+    const check = { send: 'sent', book: 'booked' }[role]; if (!bound[check]) return 'unknown';
+    let args; try { args = fill(bound[check], { to, query: to }); } catch { return 'unknown'; }
+    const same = role === 'send' ? v => flat(v).includes(flat(text)) : v => v === slot || (!Number.isNaN(when(slot)) && when(v) === when(slot));
+    return holds({ found: await client.call(bound[check].tool.name, args) }, to, same) ? 'yes' : 'unknown';
+  }
   return {
+    earlier,
     mail: { send: m => use('send', { to: m.to, text: m.text, subject: 'Your backlog', key: m.key }) },
     calendar: { book: b => use('book', { to: b.who, slot: b.slot, key: b.key }) },
     delivery: { submitOrder: o => use('order', { order_id: o.order_id, spec: o.spec, key: o.key }) },
-    owner: { tell: text => soft('tell', { text, key: `tell:${text.slice(0, 80)}` }), ask: a => soft('ask', { text: `${a.agent} asks to ${a.tool} for ${a.prospect}: ${a.args.text ?? JSON.stringify(a.args)} (${a.why})`, to: a.prospect, amount: a.args.price, key: `ask:${a.id}` }) },
+    owner: { tell: text => soft('tell', { text, key: `tell:${text.slice(0, 80)}` }), ask: async a => bound.ask && use('ask', { text: `${a.agent} asks to ${a.tool} for ${a.prospect}: ${a.args.text ?? JSON.stringify(a.args)} (${a.why})`, to: a.prospect, amount: a.args.price, key: `ask:${a.id}` }) },
     find: bound.find && (() => use('find', {})),
   };
 }

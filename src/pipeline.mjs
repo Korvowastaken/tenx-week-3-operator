@@ -16,6 +16,8 @@ export function standing({ store, memory, owner, prospect, now }) {
     if (!out.n) due = stage === 'fit' ? 'first-message' : null;
     else if ((!back.at || Date.parse(back.at) <= Date.parse(out.at)) && Date.parse(now) - Date.parse(out.at) >= owner.limits.followup_days * DAY && followups < owner.limits.followups_total) due = 'followup';
   }
+  // One request for each step. What became of it is on the task, so asking again would change nothing.
+  if (due && store.get('SELECT 1 FROM tasks WHERE id=?', `plan:${prospect}:${due}:${due === 'followup' ? `followup-${followups + 1}` : 'first'}`)) due = null;
   return { prospect, product, stage, sent: out.n, replies: back.n, followups, days, due };
 }
 export const prospects = store => store.all("SELECT DISTINCT subject FROM memory WHERE scope='work' AND key='stage' AND replaced_by IS NULL ORDER BY subject").map(r => r.subject);

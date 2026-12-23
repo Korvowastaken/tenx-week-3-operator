@@ -39,6 +39,8 @@ Two secrets, both read from files outside the repository: `OPENROUTER_KEY_FILE` 
 
 `src/frontdoor/world.mjs` reads the world's tool list at the start of a session and picks a tool for each job: send, book, order, ask the owner, tell the owner, list prospects. `var/frontdoor.jsonl` shows what it picked, and `var/sessions/<run>/tools.json` holds the full list. If a pick is wrong, name the tool in `config/world-map.json`: `{"send": {"tool": "crm_send", "args": {"text": "body_md"}}}`. A job with no tool fails and goes to the owner.
 
+When a service is down, the work is tried again until it is back, and the owner is told once that it is late. A 503 is read as "may have happened", because a service can do the work and lose the answer: it is sent again only under its key. Without a key, the world's mailbox or calendar is searched for it, and if that does not show it, the owner decides. Requests to the owner are sent again until they arrive, and a decision is saved before it is carried out. `test/outage.test.mjs` covers all of this.
+
 The daily model limit ($1, in `registry/owner/owner.yaml`) counts market days and real days, because a market can play a week in an afternoon.
 
 ## Credits
