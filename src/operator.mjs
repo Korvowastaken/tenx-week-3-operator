@@ -5,12 +5,13 @@ import crypto from 'node:crypto';
 import { openMemory } from './memory.mjs';
 import { assemble } from './context.mjs';
 import { checkAction } from './policy.mjs';
+import { pipeline, standing } from './pipeline.mjs';
 
 const TRIGGER = { reply: 'conversation', 'prospect.found': 'research', 'followup.due': 'outreach', 'pilot.signed': 'pilot', 'order.updated': 'pilot' };
 const OPT_OUT = /\b(unsubscribe|opt(?:ing)?[ -]?out|(?:take|remove) me (?:off|from)|stop (?:writing|emailing|contacting|messaging)|(?:do not|don't|never) (?:write|email|contact|message)(?: to)? me|leave me alone)\b/i;
 // What a model may put in an action. Anything else, such as a source or an approval flag, is dropped before the policy sees it.
 export const FIELDS = { send_message: ['text', 'template', 'claims', 'price', 'discount_pct'], send_quote: ['text', 'item', 'price', 'discount_pct', 'claims'], book_call: ['slot'], remember: ['key', 'value'], promise: ['id', 'text'], set_stage: ['stage'],
-  submit_order: ['pilot', 'change', 'spec'], assign_task: ['agent', 'kind', 'prospect', 'product', 'step'], report_to_owner: ['text'] };
+  submit_order: ['pilot', 'change', 'spec'], assign_task: ['agent', 'kind', 'prospect', 'product', 'step'], report_to_owner: ['text'], forecast: ['measure', 'value', 'by', 'why'] };
 const RESERVED = new Set(['opted_out']);
 
 export function createOperator({ store, registry, services, model, clock = () => new Date().toISOString() }) {
@@ -28,6 +29,9 @@ export function createOperator({ store, registry, services, model, clock = () =>
   function receive({ id, type, prospect = null, text = '', product = null, at = clock(), ...rest }) {
     return store.tx(() => {
       if (!store.run('INSERT OR IGNORE INTO events VALUES(?,?,?,?,?)', id, type, prospect, JSON.stringify({ text, ...rest }), at).changes) return { duplicate: true };
+      const stage = value => memory.write({ scope: 'work', subject: prospect, key: 'stage', value, source: `event ${id}`, at });
+      if (prospect && product) memory.write({ scope: 'work', subject: prospect, key: 'product', value: product, source: `event ${id}`, at });
+      if (type === 'prospect.found' && !memory.now('work', prospect, 'stage')) stage('found');
       if (type === 'reply') {
         store.run("INSERT INTO messages VALUES(?,?,'in','reply',?,NULL,?)", `in:${id}`, prospect, text, at);
         if (OPT_OUT.test(text)) {
@@ -38,10 +42,11 @@ export function createOperator({ store, registry, services, model, clock = () =>
           trace(null, 'opt_out', { prospect, event: id });
           return { optedOut: true };
         }
+        if (!['call booked', 'pilot', 'left alone'].includes(memory.now('work', prospect, 'stage')?.value)) stage('replied');
       }
-      if (type === 'pilot.signed') memory.write({ scope: 'work', subject: prospect, key: 'pilot', value: 'signed', source: `event ${id}`, at });
+      if (type === 'pilot.signed') memory.write({ scope: 'work', subject: prospect, key: 'pilot', value: 'signed', source: `event ${id}`, at }), stage('pilot');
       const agent = TRIGGER[type]; if (!agent) return { recorded: true };
-      addTask({ id: `${type}:${id}`, agent, kind: type === 'followup.due' ? 'followup' : type, prospect, input: { trigger: `${type} ${id}`, product, ...rest } });
+      addTask({ id: `${type}:${id}`, agent, kind: type === 'followup.due' ? 'followup' : type, prospect, input: { trigger: `${type} ${id}`, product: product ?? memory.now('work', prospect, 'product')?.value ?? null, ...rest } });
       return { task: `${type}:${id}` };
     });
   }
@@ -57,14 +62,17 @@ export function createOperator({ store, registry, services, model, clock = () =>
   }
 
   const perform = {
-    async send_message(a, t, key, stamp) { const r = await services.mail.send({ to: t.prospect, text: a.text, key }); store.run("INSERT OR IGNORE INTO messages VALUES(?,?,'out',?,?,?,?)", key, t.prospect, t.kind, a.text, JSON.stringify(stamp), clock()); return r; },
+    async send_message(a, t, key, stamp) { const r = await services.mail.send({ to: t.prospect, text: a.text, key }); store.run("INSERT OR IGNORE INTO messages VALUES(?,?,'out',?,?,?,?)", key, t.prospect, t.kind, a.text, JSON.stringify(stamp), clock()); if (['found', 'fit', undefined].includes(memory.now('work', t.prospect, 'stage')?.value)) perform.set_stage({ stage: 'contacted' }, t); return r; },
     async send_quote(a, t, key, stamp) { return perform.send_message(a, { ...t, kind: 'quote' }, key, stamp); },
-    book_call: (a, t, key) => services.calendar.book({ who: t.prospect, slot: a.slot, key }),
+    async book_call(a, t, key) { const r = await services.calendar.book({ who: t.prospect, slot: a.slot, key }); perform.set_stage({ stage: 'call booked' }, t); return r; },
     submit_order: (a, t, key) => services.delivery.submitOrder({ order_id: `${a.pilot}-${a.change}`, spec: a.spec, key }),
     remember(a, t) { if (RESERVED.has(a.key)) throw new Error(`${a.key} is set by the system`); memory.write({ scope: 'prospect', subject: t.prospect, key: a.key, value: a.value, source: t.input.trigger ?? t.id, at: clock() }); },
     promise(a, t) { memory.write({ scope: 'work', subject: t.prospect, key: `promise:${a.id}`, value: a.text, source: t.id, at: clock() }); },
     set_stage(a, t) { memory.write({ scope: 'work', subject: t.prospect, key: 'stage', value: a.stage, source: t.id, at: clock() }); },
-    assign_task(a) { return { created: addTask({ id: `plan:${a.prospect}:${a.kind}:${a.step ?? clock().slice(0, 10)}`, agent: a.agent, kind: a.kind, prospect: a.prospect, input: { trigger: 'plan', product: a.product } }) }; },
+    // The step comes from what was already sent, not from the model, so two plans for the same step are one task.
+    assign_task(a) { const step = a.kind === 'followup' ? `followup-${standing({ store, memory, owner: registry.owner(), prospect: a.prospect, now: clock() }).followups + 1}` : 'first';
+      return { created: addTask({ id: `plan:${a.prospect}:${a.kind}:${step}`, agent: a.agent, kind: a.kind, prospect: a.prospect, input: { trigger: 'plan', product: a.product ?? memory.now('work', a.prospect, 'product')?.value ?? null } }) }; },
+    forecast(a, t) { memory.write({ scope: 'work', subject: 'forecast', key: `${a.measure} by ${a.by}`, value: `${a.value} (${a.why || 'no reason given'})`, source: t.id, at: clock() }); },
     report_to_owner: a => services.owner?.tell?.(a.text),
   };
   // An order is one per pilot change, whoever asks and however often.
@@ -102,7 +110,7 @@ export function createOperator({ store, registry, services, model, clock = () =>
           return finish('queued', 'R11 daily model spend is used up');
         }
         const ctx = assemble({ record, task, registry, memory, store, now: clock() });
-        const out = await model({ agent: record.id, tier: record.model.tier, max_tokens: record.model.max_output_tokens, system: ctx.system, context: ctx.text, task: { kind: task.kind, prospect: task.prospect }, tools: Object.fromEntries(Object.keys(record.tools).map(t => [t, FIELDS[t]])), history });
+        const out = await model({ agent: record.id, tier: record.model.tier, max_tokens: record.model.max_output_tokens, system: ctx.system, context: ctx.text, task: { kind: task.kind, prospect: task.prospect, note: task.input.note }, tools: Object.fromEntries(Object.keys(record.tools).map(t => [t, FIELDS[t]])), history });
         plan = (out.actions || []).map(a => ({ tool: String(a.tool), args: Object.fromEntries(Object.entries(a.args || {}).filter(([k]) => FIELDS[a.tool]?.includes(k))) }));
         // Saved before anything is done: a restart carries out this plan and does not ask the model for a different one.
         store.run('INSERT INTO checkpoints VALUES(?,?,?)', task.id, turn, JSON.stringify(plan));
@@ -140,14 +148,20 @@ export function createOperator({ store, registry, services, model, clock = () =>
   }
 
   /** The owner's decision. The action is checked again now, so an approval given on an old price does not go out. */
-  async function decide(id, decision, note = '') {
+  async function decide(id, decision, note = '', text = null) {
     const a = store.get('SELECT * FROM approvals WHERE id=?', id);
     if (!a || a.state !== 'pending') return { status: 'already decided' };
     const task = row(store.get('SELECT * FROM tasks WHERE id=?', a.task));
     const settle = (state, reason) => { store.run('UPDATE approvals SET state=?, reason=?, decided=? WHERE id=?', state, reason, clock(), id); store.run("UPDATE tasks SET state='done' WHERE id=? AND NOT EXISTS (SELECT 1 FROM approvals WHERE task=? AND state='pending')", a.task, a.task); trace(task, 'decision', { id, state, reason }); return { status: state, reason }; };
-    if (decision !== 'approve') { memory.write({ scope: 'business', subject: 'owner', key: `edit:${id}`, value: note || 'rejected', source: 'owner decision', at: clock() }); return settle('rejected', note); }
-    const r = await act(task, registry.agent(a.agent), { tool: a.tool, args: JSON.parse(a.args) }, id, true);
-    return r.status === 'done' ? settle('approved', note) : r.status === 'held' ? { status: 'held' } : settle('void', (r.why || []).join('; '));
+    const args = JSON.parse(a.args), learn = value => memory.write({ scope: 'business', subject: 'owner', key: `edit:${id}`, value, source: 'owner decision', at: clock() });
+    // Work that did not go out is done again once, with the reason, unless it was itself a second try.
+    const again = why => { if (task.prospect && task.kind !== 'redo' && !memory.optedOut(task.prospect)) addTask({ id: `redo:${id}`, agent: a.agent, kind: 'redo', prospect: task.prospect, input: { ...task.input, trigger: `decision ${id}`, note: `Your earlier ${a.tool} was not sent: ${why}. Write it again so that it is right now.` } }); };
+    if (decision === 'edit') { learn(`The owner changed "${String(args.text).slice(0, 160)}" to "${String(text).slice(0, 160)}"${note ? `: ${note}` : ''}`); args.text = text; store.run('UPDATE approvals SET args=? WHERE id=?', JSON.stringify(args), id); }
+    else if (decision !== 'approve') { learn(`The owner turned down a ${a.tool}: ${note || 'no reason given'}`); if (note) again(`the owner said "${note}"`); return settle('rejected', note); }
+    const r = await act(task, registry.agent(a.agent), { tool: a.tool, args }, id, true);
+    if (r.status === 'done') return settle('approved', note);
+    if (r.status === 'held') return { status: 'held' };
+    const why = (r.why || []).join('; '); again(why); return settle('void', why);
   }
 
   return { memory, receive, addTask, tick, decide, trace,
@@ -155,6 +169,9 @@ export function createOperator({ store, registry, services, model, clock = () =>
     kill: () => { store.kv('killed', true); trace(null, 'kill'); }, release: () => { store.kv('killed', false); trace(null, 'release'); },
     /** Call once at start: work that was running when the process died goes back in the queue. */
     recover: () => store.run("UPDATE tasks SET state='queued' WHERE state='running'").changes,
+    pipeline: () => pipeline({ store, memory, owner: registry.owner(), now: clock() }),
+    /** Wake the lead only when something is due. */
+    checkPipeline(slot) { return this.pipeline().some(r => r.due) && this.heartbeat(slot); },
     heartbeat(slot = clock().slice(0, 13)) { return addTask({ id: `heartbeat:${slot}`, agent: 'lead', kind: 'plan', input: { trigger: `heartbeat ${slot}` } }); },
     status: () => ({ killed: !!store.kv('killed'), spent_today_usd: spent(), tasks: Object.fromEntries(store.all('SELECT state, count(*) n FROM tasks GROUP BY state').map(r => [r.state, r.n])), approvals: store.get("SELECT count(*) n FROM approvals WHERE state='pending'").n }) };
 }

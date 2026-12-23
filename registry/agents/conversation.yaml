@@ -3,7 +3,7 @@ version: 1
 extends: base
 role: Answers one person's reply, finds out what they need, and books a call or drafts a quote.
 model: { tier: mid, usd_per_day: 4 }
-context: { budget_tokens: 8000, sources: [rules, offer, promises, prospect, thread] }
+context: { budget_tokens: 8000, sources: [rules, offer, promises, prospect, lessons, thread] }
 tools: { send_message: act, send_quote: wait, book_call: act_and_tell, remember: act, promise: act, set_stage: act }
 memory: { reads: [prospect, business], writes: [prospect, work] }
 triggers: [reply]

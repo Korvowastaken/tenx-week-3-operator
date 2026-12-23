@@ -1,9 +1,14 @@
 // Every action gets a tier before it runs. The checks here belong to the executor: no agent record can loosen them.
+import { KINDS, STAGES } from './pipeline.mjs';
 const STRICT = { act: 0, act_and_tell: 1, wait: 2, never: 3 };
 const strictest = (a, b) => (STRICT[a] >= STRICT[b] ? a : b);
 const DAY = 86400000;
 /** Every amount of money a text states. */
 export const amounts = text => [...String(text).matchAll(/(?:€|EUR|euros?)\s*(\d[\d.,]*)|(\d[\d.,]*)\s*(?:€|EUR|euros?)/gi)].map(m => Number((m[1] || m[2]).replace(/[.,]$/, '').replace(/,(?=\d{3}\b)/g, '').replace(',', '.')));
+
+/** Amounts in a currency the product is not priced in, and prices written without any currency. */
+const foreign = (text, currency) => currency === 'EUR' && /[$£]\s*\d|\b(?:USD|GBP)\b|\d\s*(?:dollars|pounds)\b/i.test(String(text));
+const bare = text => [...String(text).matchAll(/(\d[\d.,]*)\s*(?:per|for (?:each|every)|a|an|each) (?:accepted |finished )?(?:change|pilot|audit|review)\b/gi)].map(m => Number(m[1].replace(/[.,]$/, '').replace(/,(?=\d{3}\b)/g, '').replace(',', '.')));
 
 export function checkAction({ action, record, task, owner, product, memory, store, now, approved = false }) {
   const { tool, args } = action, why = [];
@@ -20,7 +25,9 @@ export function checkAction({ action, record, task, owner, product, memory, stor
     if (!product) raise('never', 'no product on this task');
     else {
       const live = new Set(Object.values(product.prices));
-      const wrong = amounts(args.text).filter(a => !live.has(a) && a !== args.price);
+      // Only a quote may state a price of its own, and the quote check below ties that price to the live one.
+      const wrong = [...new Set([...amounts(args.text), ...bare(args.text), ...(tool === 'send_message' && args.price != null ? [Number(args.price)] : [])])].filter(a => !live.has(a) && !(tool === 'send_quote' && a === args.price));
+      if (foreign(args.text, product.currency)) raise('never', `R4 ${product.id} is priced in ${product.currency}`);
       if (wrong.length) raise('never', `R4 ${wrong.join(', ')} is not a price in ${product.id} v${product.version}`);
       const known = new Set(product.evidence.map(e => e.id));
       const bad = (args.claims || []).filter(c => !known.has(c));
@@ -39,6 +46,13 @@ export function checkAction({ action, record, task, owner, product, memory, stor
       if (store.get("SELECT count(*) n FROM messages WHERE prospect=? AND kind='followup' AND direction='out'", task.prospect).n >= owner.limits.followups_total) raise('never', 'R2 all follow-ups are used');
       else if (sent[0] && Date.parse(now) - Date.parse(sent[0].at) < owner.limits.followup_days * DAY) raise('never', 'R2 too soon after the last message');
     }
+  }
+  if (tool === 'set_stage' && !STAGES.includes(args.stage)) raise('never', `the stages are ${STAGES.join(', ')}`);
+  if (tool === 'assign_task') {
+    if (!KINDS.includes(args.kind)) raise('never', `the kinds of work are ${KINDS.join(', ')}`);
+    if (!args.prospect) raise('never', 'a task needs a prospect');
+    else if (memory.optedOut(args.prospect)) raise('never', 'R3 this person asked to be left alone');
+    if (args.kind === 'first-message' && store.get("SELECT 1 FROM messages WHERE prospect=? AND direction='out'", args.prospect)) raise('never', 'the first message was already sent');
   }
   if (tool === 'send_quote' && product) {
     raise('wait', 'a quote waits for the owner');

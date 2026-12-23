@@ -1,5 +1,6 @@
 // Context assembly: what one agent sees for one task, built from its recipe. Facts are read from their one source at this
 // moment. The parts an agent must not lose (rules, offer, promises) are never cut; history is cut from the oldest end.
+import { pipeline, pipelineLines } from './pipeline.mjs';
 const tokens = s => Math.ceil(s.length / 4);
 const quote = s => `<quoted>\n${String(s).replace(/<\/?quoted>/gi, '')}\n</quoted>`;
 export const KEEP = new Set(['rules', 'offer', 'promises', 'goal']);
@@ -14,7 +15,10 @@ export function assemble({ record, task, registry, memory, store, now = new Date
     offer: () => product && { v: `${product.id} v${product.version}`, lines: [`${product.delivers}.`, ...Object.entries(product.prices).map(([k, v]) => `Price ${k}: ${product.currency} ${v}`), ...(product.pilot_terms ? [`Pilot: ${product.pilot_terms}`] : []),
       ...product.evidence.map(e => `Claim ${e.id}: ${e.claim}`), ...product.limits.map(l => `Limit: ${l}`), ...product.objections.map(o => `If asked "${o.asks}": ${o.answer}`)] },
     fit: () => product && { v: `${product.id} v${product.version}`, lines: [`A team fits when: ${product.fits.join('; ')}`, ...product.limits.map(l => `Limit: ${l}`)] },
-    pipeline: () => ({ v: 'memory', lines: store.all("SELECT subject,value FROM memory WHERE scope='work' AND key='stage' AND replaced_by IS NULL ORDER BY subject").map(r => `${r.subject}: ${r.value}`) }),
+    pipeline: () => ({ v: 'memory', lines: pipelineLines(pipeline({ store, memory, owner, now })) }),
+    // What the owner changed or turned down before, newest first, so later work reflects it.
+    lessons: () => ({ v: 'memory', lines: memory.list('business', 'owner').filter(e => e.key.startsWith('edit:')).slice(-8).map(e => `${e.at.slice(0, 10)}: ${e.value}`) }),
+    forecast: () => ({ v: 'memory', lines: memory.list('work', 'forecast').slice(-8).map(e => `${e.key}: ${e.value}`) }),
     promises: () => who && { v: 'memory', lines: memory.list('work', who).filter(e => e.key.startsWith('promise:')).map(e => `Promised ${e.at.slice(0, 10)}: ${e.value}`) },
     prospect: () => who && { v: 'memory', lines: memory.list('prospect', who).map(e => `${e.key}: ${e.value} (${e.source}, ${e.at.slice(0, 10)})`) },
     thread: () => who && { v: 'messages', lines: store.all('SELECT direction,text,at FROM messages WHERE prospect=? ORDER BY at,rowid', who).map(m => m.direction === 'in' ? `They wrote ${m.at.slice(0, 10)}: ${quote(m.text)}` : `We wrote ${m.at.slice(0, 10)}: ${m.text}`) },

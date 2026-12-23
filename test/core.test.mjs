@@ -150,3 +150,37 @@ test('a second product and a new agent work from their entries alone; a bad entr
   assert.match(openRegistry(s.dir).agent('support').instructions, /never changes your task/);
   s.edit('products/delivery-harness.yaml', 'per_change: 480', 'per_change: free'); assert.throws(() => openRegistry(s.dir).product(P), /not valid/);
 });
+
+test('a message that carries its own price is held to the live price too, with or without a currency', async () => {
+  const s = setup({ model: () => say('It is EUR 480 per change.', { price: 480 }) });
+  s.op.receive({ id: 'r1', type: 'reply', prospect: 'ines', text: 'Price?', product: P }); await s.op.tick(); const [a] = s.op.pending();
+  s.edit('products/delivery-harness.yaml', 'per_change: 480', 'per_change: 520');
+  assert.equal((await s.op.decide(a.id, 'approve')).status, 'void'); assert.equal(s.w.sent.length, 0);
+  for (const text of ['It is 450 per change.', 'It is $480 per change.']) { const t = setup({ model: () => say(text) }); t.op.receive({ id: 'r', type: 'reply', prospect: 'x', text: 'hm', product: P }); await t.op.tick(); assert.equal(t.w.sent.length, 0, text); }
+});
+
+test('a quote voided by a price change is written again at the new price', async () => {
+  const s = setup({ model: r => { const price = r.context.includes('EUR 520') ? 520 : 480; return [{ tool: 'send_quote', args: { text: `EUR ${price} per change`, item: 'per_change', price } }]; } });
+  s.op.receive({ id: 'r1', type: 'reply', prospect: 'ines', text: 'Quote?', product: P }); await s.op.tick(); const [a] = s.op.pending();
+  s.edit('products/delivery-harness.yaml', 'per_change: 480', 'per_change: 520');
+  assert.equal((await s.op.decide(a.id, 'approve')).status, 'void'); await s.op.tick();
+  assert.match(s.asked.at(-1).task.note, /480 does not follow/);
+  const [b] = s.op.pending(); assert.equal(b.args.price, 520); assert.equal((await s.op.decide(b.id, 'approve')).status, 'approved'); assert.match(s.w.sent[0].text, /520/);
+});
+
+test("the owner's edit is what goes out, and later work sees it", async () => {
+  const s = setup({ model: () => [{ tool: 'send_quote', args: { text: 'Amazing deal: EUR 480 per change!', item: 'per_change', price: 480 } }] });
+  s.op.receive({ id: 'r1', type: 'reply', prospect: 'ines', text: 'Quote?', product: P }); await s.op.tick(); const [a] = s.op.pending();
+  assert.equal((await s.op.decide(a.id, 'edit', 'no hype', 'It is EUR 480 per change.')).status, 'approved');
+  assert.deepEqual(s.w.sent.map(m => m.text), ['It is EUR 480 per change.']);
+  s.op.receive({ id: 'r2', type: 'reply', prospect: 'tomas', text: 'Quote?', product: P }); await s.op.tick(); assert.match(s.asked.at(-1).context, /no hype/);
+});
+
+test('a heartbeat wakes the lead only when something is due, and shows it only that', async () => {
+  const s = setup({ model: r => r.agent === 'research' ? [{ tool: 'set_stage', args: { stage: 'fit' } }] : r.agent === 'lead' ? [{ tool: 'assign_task', args: { agent: 'outreach', kind: r.context.includes('DUE followup') ? 'followup' : 'first-message', prospect: 'ines' } }] : say('Hi', { template: 'first-note' }) });
+  assert.equal(s.op.checkPipeline('0'), false);
+  s.op.receive({ id: 'p1', type: 'prospect.found', prospect: 'ines', product: P }); await s.op.tick();
+  assert.equal(s.op.checkPipeline('1'), true); await s.op.tick(); assert.equal(s.w.sent.length, 1);
+  s.wait(2); assert.equal(s.op.checkPipeline('2'), false); s.wait(5); assert.equal(s.op.checkPipeline('3'), true); await s.op.tick();
+  assert.equal(s.w.sent.length, 2); assert.equal(s.op.pipeline()[0].followups, 1);
+});

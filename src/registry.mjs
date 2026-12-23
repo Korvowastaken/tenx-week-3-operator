@@ -6,7 +6,7 @@ import { parse } from 'yaml';
 import { z } from 'zod';
 
 export const TIERS = ['act', 'act_and_tell', 'wait', 'never'];
-export const SOURCES = ['rules', 'goal', 'pipeline', 'offer', 'fit', 'prospect', 'thread', 'promises'];
+export const SOURCES = ['rules', 'goal', 'pipeline', 'offer', 'fit', 'prospect', 'thread', 'promises', 'lessons', 'forecast'];
 export const SCOPES = ['prospect', 'work', 'business'];
 const id = z.string().regex(/^[a-z][a-z0-9-]{1,40}$/), version = z.number().int().positive();
 export const Owner = z.strictObject({ id, version, name: z.string(), voice: z.string(),

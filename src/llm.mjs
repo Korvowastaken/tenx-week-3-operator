@@ -6,7 +6,10 @@ const GUIDE = `Answer with one JSON object and nothing else: {"reason": "<one se
 Use only the tools listed, with only their fields. Use no tool at all if nothing should be done.
 send_message: text, template (one of the approved templates; "answer" for a reply), claims (the ids of every product claim the text makes; [] if none).
 send_quote: a price for one team: item (a price name from the offer), price (number), discount_pct (0 unless the owner allowed one), text.
-book_call: slot. remember: key, value (a fact the person told us). promise: id, text (something we said we would do). set_stage: stage.
+book_call: slot. remember: key, value (a fact the person told us). promise: id, text (something we said we would do). set_stage: stage (found, fit, not fit, contacted, replied, call booked, pilot, closed, left alone).
+assign_task: agent (outreach), kind (first-message or followup), prospect, product. Assign only work shown as DUE, one task per prospect.
+forecast: measure, value (a number), by (a date), why. report_to_owner: text.
+submit_order: pilot, change (a number), spec.
 Never write a price, number or fact about the product that the offer does not give.`;
 
 export function keyFromFile(file = process.env.OPENROUTER_KEY_FILE) {
@@ -17,7 +20,7 @@ export function keyFromFile(file = process.env.OPENROUTER_KEY_FILE) {
 export function openRouterModel({ models, key = keyFromFile(), fetchImpl = fetch, timeoutMs = 60000 }) {
   return async function model(req) {
     const id = models[req.tier] || models.mid;
-    const user = [`Task: ${req.task.kind}${req.task.prospect ? ` for ${req.task.prospect}` : ''}.`, `Tools and their fields: ${JSON.stringify(req.tools)}`,
+    const user = [`Task: ${req.task.kind}${req.task.prospect ? ` for ${req.task.prospect}` : ''}.`, ...(req.task.note ? [`Note: ${req.task.note}`] : []), `Tools and their fields: ${JSON.stringify(req.tools)}`,
       req.history?.length ? `Results of your earlier actions on this task (fix anything refused): ${JSON.stringify(req.history).slice(0, 3000)}` : '', '', req.context].join('\n');
     const body = { model: id, max_tokens: Math.max(2000, req.max_tokens || 0), temperature: 0.2, usage: { include: true }, reasoning: { effort: 'low' }, response_format: { type: 'json_object' },
       messages: [{ role: 'system', content: `${req.system}\n\n${GUIDE}` }, { role: 'user', content: user }] };

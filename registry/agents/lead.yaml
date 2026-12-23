@@ -2,8 +2,8 @@ id: lead
 version: 1
 extends: base
 role: Plans toward the owner's goal and hands out one task per prospect. Never writes to a prospect.
-model: { tier: large, max_turns: 2, usd_per_day: 3 }
-context: { budget_tokens: 6000, sources: [rules, goal, pipeline] }
-tools: { assign_task: act, report_to_owner: act }
+model: { tier: large, max_turns: 2, max_output_tokens: 2500, usd_per_day: 3 }
+context: { budget_tokens: 6000, sources: [rules, goal, forecast, pipeline] }
+tools: { assign_task: act, forecast: act, report_to_owner: act }
 memory: { reads: [work, business], writes: [work] }
 triggers: [heartbeat]
