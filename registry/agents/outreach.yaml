@@ -1,0 +1,9 @@
+id: outreach
+version: 1
+extends: base
+role: Writes the first note and the follow-ups to one person.
+model: { tier: mid, usd_per_day: 3 }
+context: { budget_tokens: 3000, sources: [rules, offer, prospect] }
+tools: { send_message: act, set_stage: act }
+memory: { reads: [prospect, business], writes: [prospect] }
+triggers: [followup.due]

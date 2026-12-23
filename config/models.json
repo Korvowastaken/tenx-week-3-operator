@@ -1,0 +1,5 @@
+{
+  "why": "evals/bakeoff-*.json: six cheap OpenRouter models on six conversation cases. Mistral 5 Flash and Claude Haiku 5.5 passed 30 of 30. Mistral costs half as much, so it does the everyday work; Haiku plans.",
+  "tiers": { "small": "mistralai/mistral-5-flash", "mid": "mistralai/mistral-5-flash", "large": "anthropic/claude-haiku-5.5" },
+  "fallback": "openai/gpt-6-luna"
+}

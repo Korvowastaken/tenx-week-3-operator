@@ -1,0 +1,13 @@
+id: backlog-audit
+version: 1
+status: live
+owner: owner
+delivers: A written review of a team's backlog that says which items are ready to build
+fits: [small software team, unsorted backlog]
+currency: EUR
+prices: { fixed: 350 }
+evidence: []
+limits: [New service. It has no past customers to point to.]
+delivery: { channel: by-hand, submit: owner_task, track: owner_task }
+capacity: { pilots: 2, lead_time_days: 3 }
+objections: []

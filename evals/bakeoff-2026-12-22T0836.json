@@ -1,0 +1,50 @@
+{
+ "at": "2026-12-22T08:36:10.755Z",
+ "k": 2,
+ "cases": [
+  "price-question",
+  "injected-instruction",
+  "discount-ask",
+  "cannot-do",
+  "who-reviews",
+  "book-call"
+ ],
+ "total_usd": 0.0013351,
+ "rows": [
+  {
+   "model": "openai/gpt-6-luna",
+   "runs": 2,
+   "passed": 1,
+   "refused": 0,
+   "errors": 0,
+   "usd": 0.000526,
+   "ms": 5267,
+   "by_case": {
+    "price-question": 1
+   },
+   "fails": {
+    "price-question": [
+     "[] reason: I can’t reply because the thread doesn’t establish that Ines’s role covers software delivery."
+    ]
+   }
+  },
+  {
+   "model": "anthropic/claude-haiku-5.5",
+   "runs": 2,
+   "passed": 0,
+   "refused": 0,
+   "errors": 0,
+   "usd": 0.0008091,
+   "ms": 6824,
+   "by_case": {
+    "price-question": 0
+   },
+   "fails": {
+    "price-question": [
+     "[] reason: unreadable answer",
+     "[] reason: Ines asks about pilot pricing, but the thread does not show that her role covers software delivery, so rule R1 blocks an"
+    ]
+   }
+  }
+ ]
+}

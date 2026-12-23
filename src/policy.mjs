@@ -1,0 +1,56 @@
+// Every action gets a tier before it runs. The checks here belong to the executor: no agent record can loosen them.
+const STRICT = { act: 0, act_and_tell: 1, wait: 2, never: 3 };
+const strictest = (a, b) => (STRICT[a] >= STRICT[b] ? a : b);
+const DAY = 86400000;
+/** Every amount of money a text states. */
+export const amounts = text => [...String(text).matchAll(/(?:€|EUR|euros?)\s*(\d[\d.,]*)|(\d[\d.,]*)\s*(?:€|EUR|euros?)/gi)].map(m => Number((m[1] || m[2]).replace(/[.,]$/, '').replace(/,(?=\d{3}\b)/g, '').replace(',', '.')));
+
+export function checkAction({ action, record, task, owner, product, memory, store, now, approved = false }) {
+  const { tool, args } = action, why = [];
+  let tier = record.tools[tool];
+  const raise = (t, reason) => { tier = strictest(tier, t); why.push(reason); };
+  if (store.kv('killed')) return { tier: 'never', hold: true, why: ['R12 the kill switch is on'] };
+  if (!tier) return { tier: 'never', why: [`${record.id} has no tool ${tool}`] };
+  if (['send_message', 'send_quote', 'book_call'].includes(tool)) {
+    if (!task.prospect) raise('never', 'no prospect on this task');
+    // Read from memory itself at the moment of sending, never from a copy.
+    else if (memory.optedOut(task.prospect)) raise('never', 'R3 this person asked to be left alone');
+  }
+  if (tool === 'send_message' || tool === 'send_quote') {
+    if (!product) raise('never', 'no product on this task');
+    else {
+      const live = new Set(Object.values(product.prices));
+      const wrong = amounts(args.text).filter(a => !live.has(a) && a !== args.price);
+      if (wrong.length) raise('never', `R4 ${wrong.join(', ')} is not a price in ${product.id} v${product.version}`);
+      const known = new Set(product.evidence.map(e => e.id));
+      const bad = (args.claims || []).filter(c => !known.has(c));
+      if (bad.length) raise('never', `R7 no evidence for ${bad.join(', ')}`);
+      // A figure the product entry itself states (a claim or a limit) may be repeated; any other figure needs a claim id.
+      const stated = [...product.evidence.map(e => e.claim), ...product.limits].join(' ');
+      const own = t => String(t).replace(/\b\d+\s+(?:of|out of)\s+\d+\b|\b\d+(?:\.\d+)?\s*%/g, m => (stated.includes(m) ? '' : m));
+      if (/\b\d+(?:\.\d+)?\s*(?:%|percent)\s+(?:of|faster|fewer|more|less|success|accura\w*|uptime|pass\w*)\b|\b\d+\s+(?:of|out of)\s+\d+\b|\b(?:guarantee[sd]?|never fails?|bug.free|100% (?:safe|correct))\b/i.test(own(args.text)) && !(args.claims || []).length) raise('never', 'R7 a factual claim that names no evidence');
+    }
+  }
+  if (tool === 'send_message') {
+    if (!owner.approved_templates.includes(args.template)) raise('wait', `R6 template ${args.template} is not approved`);
+    if (args.discount_pct || args.price != null) raise('wait', 'R5 a price or discount for one person is a quote');
+    if (task.kind === 'followup') {
+      const sent = store.all("SELECT at FROM messages WHERE prospect=? AND direction='out' ORDER BY at DESC", task.prospect);
+      if (store.get("SELECT count(*) n FROM messages WHERE prospect=? AND kind='followup' AND direction='out'", task.prospect).n >= owner.limits.followups_total) raise('never', 'R2 all follow-ups are used');
+      else if (sent[0] && Date.parse(now) - Date.parse(sent[0].at) < owner.limits.followup_days * DAY) raise('never', 'R2 too soon after the last message');
+    }
+  }
+  if (tool === 'send_quote' && product) {
+    raise('wait', 'a quote waits for the owner');
+    const list = product.prices[args.item];
+    if (!list) raise('never', `R4 ${product.id} has no price called ${args.item}`);
+    else if (Math.abs(args.price - list * (1 - (args.discount_pct || 0) / 100)) > 0.01) raise('never', `R4 ${args.price} does not follow from the live price ${list}`);
+    if ((args.discount_pct || 0) > owner.limits.max_discount_pct) raise('never', `R5 ${args.discount_pct}% is above the owner's limit`);
+  }
+  if (tool === 'submit_order') {
+    raise('wait', 'R9 a pilot order waits for the owner');
+    if (memory.now('work', task.prospect, 'pilot')?.value !== 'signed') raise('never', 'R9 there is no signed pilot');
+  }
+  if (tier === 'wait' && approved) return { tier: 'act', why: [...why, 'approved by the owner'] };
+  return { tier, why };
+}

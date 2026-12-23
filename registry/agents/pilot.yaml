@@ -1,0 +1,8 @@
+id: pilot
+version: 1
+extends: base
+role: Places each approved pilot change with the product's delivery channel and keeps the customer informed.
+context: { budget_tokens: 4000, sources: [rules, offer, promises, prospect] }
+tools: { submit_order: wait, send_message: act, set_stage: act }
+memory: { reads: [prospect, work], writes: [work] }
+triggers: [pilot.signed, order.updated]

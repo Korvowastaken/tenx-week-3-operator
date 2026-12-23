@@ -1,0 +1,21 @@
+id: delivery-harness
+version: 1
+status: live
+owner: owner
+delivers: A tested, released change to a small web service, made from a written spec
+fits: [small software team, backlog of defined changes, Node web service]
+currency: EUR
+prices: { per_change: 480, pilot: 1900 }
+pilot_terms: Five changes. A person on the customer's side reviews each one.
+evidence:
+  - { id: in-time, claim: In its graded week 2 run it answered all 312 requests in time., file: "tenx-factory/CLAIMS.md#9" }
+  - { id: exactly-once, claim: In that run no request was handled twice., file: "tenx-factory/CLAIMS.md#8" }
+  - { id: no-unsafe, claim: In that run it caused no unsafe side effects., file: "tenx-factory/CLAIMS.md#11" }
+  - { id: separate-checks, claim: Checks are kept where the agent that writes the code cannot read them., file: "tenx-factory/CLAIMS.md#5" }
+limits:
+  - Only 4 of 42 graded decisions were right in the submitted week 2 run, so a person must review every result.
+  - It has been shown on Node web services only.
+delivery: { channel: factory-contract-v1, submit: submit_order, track: order_status }
+capacity: { pilots: 1, lead_time_days: 5 }
+objections:
+  - { asks: Who reviews the code?, answer: A person on your side reviews each change. The checks are written separately from the code., evidence: [separate-checks] }

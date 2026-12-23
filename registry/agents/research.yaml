@@ -1,0 +1,8 @@
+id: research
+version: 1
+extends: base
+role: Finds out whether one team fits a product and records what it learned with its source.
+context: { budget_tokens: 3000, sources: [rules, fit, prospect] }
+tools: { remember: act, set_stage: act }
+memory: { reads: [prospect], writes: [prospect] }
+triggers: [prospect.found]
