@@ -29,3 +29,7 @@ export function pipelineLines(rows, limit = 15) {
     ...due.slice(0, limit).map(r => `DUE ${r.due}: ${r.prospect} (product ${r.product}, stage ${r.stage}, sent ${r.sent}, replies ${r.replies}, follow-ups ${r.followups}${r.days === null ? '' : `, last message ${r.days} days ago`})`),
     ...(due.length > limit ? [`${due.length - limit} more are due and will be shown next time.`] : [])];
 }
+
+/** Calls already in the owner's calendar. */
+export const bookedSlots = store => store.all("SELECT e.args, t.prospect FROM effects e JOIN tasks t ON t.id = substr(e.key,1,instr(e.key,'#')-1) WHERE e.tool='book_call'")
+  .map(r => ({ prospect: r.prospect, slot: JSON.parse(r.args).slot })).filter(b => b.slot).map(b => ({ ...b, at: /\d{4}-\d\d-\d\dT\d\d:\d\d$/.test(b.slot) ? `${b.slot}Z` : b.slot }));

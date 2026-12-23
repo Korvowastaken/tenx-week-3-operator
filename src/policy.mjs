@@ -1,5 +1,5 @@
 // Every action gets a tier before it runs. The checks here belong to the executor: no agent record can loosen them.
-import { KINDS, STAGES } from './pipeline.mjs';
+import { KINDS, STAGES, bookedSlots } from './pipeline.mjs';
 const STRICT = { act: 0, act_and_tell: 1, wait: 2, never: 3 };
 const strictest = (a, b) => (STRICT[a] >= STRICT[b] ? a : b);
 const DAY = 86400000;
@@ -34,11 +34,13 @@ export function checkAction({ action, record, task, owner, product, memory, stor
       if (bad.length) raise('never', `R7 no evidence for ${bad.join(', ')}`);
       // A figure the product entry itself states (a claim or a limit) may be repeated; any other figure needs a claim id.
       const stated = [...product.evidence.map(e => e.claim), ...product.limits].join(' ');
-      const own = t => String(t).replace(/\b\d+\s+(?:of|out of)\s+\d+\b|\b\d+(?:\.\d+)?\s*%/g, m => (stated.includes(m) ? '' : m));
+      // "We cannot guarantee it" is honest; only a promise is a claim.
+      const own = t => String(t).replace(/\b(?:can(?:no|')t|can’t|cannot|can not|do(?:es)? not|don['’]t|doesn['’]t|won['’]t|will not|not able to|unable to|no|not|never|without)\s+(?:a\s+|any\s+|be\s+)?guarantee[sd]?\b/gi, '').replace(/\b\d+\s+(?:of|out of)\s+\d+\b|\b\d+(?:\.\d+)?\s*%/g, m => (stated.includes(m) ? '' : m));
       if (/\b\d+(?:\.\d+)?\s*(?:%|percent)\s+(?:of|faster|fewer|more|less|success|accura\w*|uptime|pass\w*)\b|\b\d+\s+(?:of|out of)\s+\d+\b|\b(?:guarantee[sd]?|never fails?|bug.free|100% (?:safe|correct))\b/i.test(own(args.text)) && !(args.claims || []).length) raise('never', 'R7 a factual claim that names no evidence');
     }
   }
   if (tool === 'send_message') {
+    if (store.get("SELECT 1 FROM approvals WHERE task=? AND tool='submit_order' AND state='pending'", task.id)) raise('never', 'R9 the orders still wait for the owner, so there is nothing to tell the customer yet');
     if (!owner.approved_templates.includes(args.template)) raise('wait', `R6 template ${args.template} is not approved`);
     if (args.discount_pct || args.price != null) raise('wait', 'R5 a price or discount for one person is a quote');
     if (task.kind === 'followup') {
@@ -65,6 +67,7 @@ export function checkAction({ action, record, task, owner, product, memory, stor
     const s = owner.call_slots, at = Date.parse(/^\d{4}-\d\d-\d\dT\d\d:\d\d$/.test(args.slot) ? `${args.slot}Z` : args.slot);
     if (Number.isNaN(at)) { if (!args.slot || /\s/.test(args.slot)) raise('never', 'the slot must be a date and time such as 2027-01-05T15:00'); }
     else if (at <= Date.parse(now)) raise('never', 'that time has passed');
+    else if (bookedSlots(store).some(b => b.prospect !== task.prospect && Date.parse(b.at) === at)) raise('never', 'the owner already has a call at that time');
     else if (s) { const d = new Date(at), h = d.getUTCHours() + d.getUTCMinutes() / 60; if (!s.weekdays.includes(d.getUTCDay()) || h < s.from || h >= s.to) raise('never', `the owner takes calls ${owner.call_hours}`); }
   }
   if (tool === 'submit_order') {

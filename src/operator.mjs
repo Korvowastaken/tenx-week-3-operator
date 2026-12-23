@@ -133,10 +133,17 @@ export function createOperator({ store, registry, services, model, clock = () =>
         const r = await act(task, record, action, keyFor(task, turn, i, action));
         if (r.status === 'held') return finish('queued', 'kill switch');
         if (r.status === 'waiting') waiting = true;
-        if (r.status === 'refused') again = true;
         history.push({ tool: action.tool, args: action.args, ...r });
+        // What follows a refused step may rest on it ("your call is booked"), so the plan stops there and is made again.
+        // Once a message has gone out there is no second try, which could send another.
+        if (r.status === 'refused') { again = !history.some(h => h.status === 'done' && h.tool.startsWith('send_')); break; }
       }
       if (!again) break; // the model gets another turn only to correct something the policy refused
+    }
+    // Someone wrote to us and every answer was refused: a person has to know.
+    if (['reply', 'redo'].includes(task.kind) && !waiting && history.some(h => h.status === 'refused') && !history.some(h => h.status === 'done' && (h.tool.startsWith('send_') || h.tool === 'leave_alone'))) {
+      const why = history.filter(h => h.status === 'refused').at(-1).why.join('; ');
+      services.owner?.tell?.(`${task.prospect} is waiting for an answer. Every one ${record.id} wrote was refused: ${why}`); return finish('owner', why.slice(0, 200));
     }
     return finish(waiting ? 'waiting' : 'done');
   }

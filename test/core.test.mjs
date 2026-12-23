@@ -197,3 +197,22 @@ test('workers wait for the lead, so the tasks it hands out run side by side', as
   const s = setup({ model: async r => { if (r.agent === 'lead') { await wait(60); return ['a', 'b', 'c', 'd'].map(prospect => ({ tool: 'assign_task', args: { agent: 'outreach', kind: 'first-message', prospect, product: P } })); } most = Math.max(most, ++now); await wait(60); now--; return say(`Hi ${r.task.prospect}`, { template: 'first-note' }); } });
   s.op.heartbeat('a'); await s.op.drain(4); assert.equal(s.w.sent.length, 4); assert.equal(most, 4);
 });
+
+test('a customer is not told an order is placed while it waits for the owner', async () => {
+  const s = setup({ model: () => [{ tool: 'submit_order', args: { pilot: 'p1', change: 1, spec: 'x' } }, ...say('Your order is placed.')] });
+  s.op.receive({ id: 'e', type: 'pilot.signed', prospect: 'tomas', product: P, pilot_id: 'p1' }); await s.op.tick();
+  assert.equal(s.w.sent.length, 0); assert.equal(s.op.pending().length, 1);
+});
+
+test('refusing a guarantee is honest, giving one is a claim, and an unanswered person reaches the owner', async () => {
+  for (const [text, n] of [['No, I cannot guarantee it on Laravel.', 1], ['We can’t guarantee that.', 1], ['We guarantee it works.', 0], ['Guaranteed to work.', 0]]) {
+    const s = setup({ model: () => say(text) }); s.op.receive({ id: 'r', type: 'reply', prospect: 'aiko', text: 'Guarantee?', product: P }); await s.op.tick();
+    assert.equal(s.w.sent.length, n, text); assert.equal(s.w.told.length, 1 - n);
+  }
+});
+
+test('two people cannot have the same call time, and agents see what is taken', async () => {
+  const s = setup({ model: () => [{ tool: 'book_call', args: { slot: '2026-12-03T14:00' } }, ...say('Booked.')] });
+  for (const p of ['ines', 'selin']) { s.op.receive({ id: p, type: 'reply', prospect: p, text: 'Thursday at 14:00?', product: P }); await s.op.tick(); }
+  assert.match(s.asked.at(-1).context, /already taken: 2026-12-03T14:00/); assert.deepEqual(s.w.sent.map(m => m.to), ['ines'], 'selin is not told of a call she does not have'); assert.equal(s.store.all("SELECT * FROM effects WHERE tool='book_call'").length, 1);
+});

@@ -16,7 +16,7 @@ export function createMarket({ people, start, crash = () => {} }) {
   const push = (at, e) => queue.push({ at, n: queue.length, ...e });
   const reply = (p, text, now, hours = p.after_h) => { const at = arrives(now + hours * HOUR); push(at, { type: 'reply', id: `r-${p.id}-${++p.asked}`, prospect: p.id, text }); };
   const slot = now => { for (let t = now + DAY; ; t += HOUR) { const d = new Date(t); if ([2, 3, 4].includes(d.getUTCDay()) && d.getUTCHours() >= 14 && d.getUTCHours() < 17 && !slots.has(d.toISOString())) { slots.add(d.toISOString()); return d.toLocaleString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit', timeZone: 'UTC' }); } } };
-  const sign = (p, at) => { if (p.signed) return; p.signed = true; push(arrives(at), { type: 'pilot.signed', id: `s-${p.id}`, prospect: p.id, text: 'Signed.', pilot_id: `${p.id}-p1`, note: `They signed pilot ${p.id}-p1. The changes: ${CHANGES.map((c, i) => `${i + 1}. ${c}`).join('; ')}.` }); };
+  const sign = (p, at, n = CHANGES.length) => { if (p.signed) return; p.signed = true; push(arrives(at), { type: 'pilot.signed', id: `s-${p.id}`, prospect: p.id, text: 'Signed.', pilot_id: `${p.id}-p1`, note: `They signed pilot ${p.id}-p1. The changes: ${CHANGES.slice(0, n).map((c, i) => `${i + 1}. ${c}`).join('; ')}.` }); };
   const about = p => ({ name: p.name, role: p.role, company: p.team, ...p.known });
 
   for (const [i, p] of people.filter(p => !p.inbound).entries()) push(onDay(1 + Math.floor(i / 8), 9), { type: 'prospect.found', id: `f-${p.id}`, prospect: p.id, facts: about(p) });
@@ -39,7 +39,7 @@ export function createMarket({ people, start, crash = () => {} }) {
     p.settled = true;
     if (p.ends === 'no') { p.over = true; return reply(p, [...parts, p.says_no].join(' '), now); }
     if (p.ends === 'quote') {
-      if (m.kind === 'quote') { p.over = true; if (p.after_quote) return reply(p, p.after_quote, now); return p.signs ? sign(p, now + DAY) : reply(p, 'Thank you. I will take it to the team and come back to you.', now); }
+      if (m.kind === 'quote') { p.over = true; if (p.after_quote) return reply(p, p.after_quote, now); return p.signs ? sign(p, now + DAY, /1[,.]?900/.test(m.text) ? 5 : 1) : reply(p, 'Thank you. I will take it to the team and come back to you.', now); }
       if ((p.nudges = (p.nudges || 0) + 1) <= 3) return reply(p, [...parts, 'Good. Please send me a quote so I can decide.'].join(' '), now); return;
     }
     if (p.ends === 'call' && !p.booked && (p.nudges = (p.nudges || 0) + 1) <= 3) return reply(p, [...parts, `That helps. Could we talk on ${p.slot ??= slot(now + p.after_h * HOUR + DAY)}?`].join(' '), now);

@@ -1,6 +1,6 @@
 // Context assembly: what one agent sees for one task, built from its recipe. Facts are read from their one source at this
 // moment. The parts an agent must not lose (rules, offer, promises) are never cut; history is cut from the oldest end.
-import { pipeline, pipelineLines } from './pipeline.mjs';
+import { pipeline, pipelineLines, bookedSlots } from './pipeline.mjs';
 const tokens = s => Math.ceil(s.length / 4);
 const quote = s => `<quoted>\n${String(s).replace(/<\/?quoted>/gi, '')}\n</quoted>`;
 export const KEEP = new Set(['rules', 'offer', 'promises', 'goal']);
@@ -10,9 +10,9 @@ export function assemble({ record, task, registry, memory, store, now = new Date
   const product = task.input.product ? registry.product(task.input.product) : null;
   const who = task.prospect;
   const build = {
-    rules: () => ({ v: `owner v${owner.version}`, lines: [`Today: ${new Date(now).toISOString().slice(0, 10)} (${new Date(now).toLocaleDateString('en-GB', { weekday: 'long', timeZone: 'UTC' })})`, `Owner's call hours: ${owner.call_hours}`, `Voice: ${owner.voice}`, `Approved templates: ${owner.approved_templates.join(', ')}`, `A discount above ${owner.limits.max_discount_pct}% is never allowed.`, ...owner.rules.map(r => `${r.id} ${r.text}`)] }),
+    rules: () => ({ v: `owner v${owner.version}`, lines: [`Today: ${new Date(now).toISOString().slice(0, 10)} (${new Date(now).toLocaleDateString('en-GB', { weekday: 'long', timeZone: 'UTC' })})`, `Owner's call hours: ${owner.call_hours}`, ...(record.tools.book_call ? [`Call times already taken: ${bookedSlots(store).filter(b => b.at > now).map(b => b.slot).join(', ') || 'none'}`] : []), `Voice: ${owner.voice}`, `Approved templates: ${owner.approved_templates.join(', ')}`, `A discount above ${owner.limits.max_discount_pct}% is never allowed.`, ...owner.rules.map(r => `${r.id} ${r.text}`)] }),
     goal: () => ({ v: `owner v${owner.version}`, lines: [`${owner.goal.text}. Target: ${owner.goal.target} ${owner.goal.measure} in ${owner.goal.days} days. Now: ${store.get("SELECT count(*) n FROM effects WHERE tool='book_call' AND state='done'").n}.`] }),
-    offer: () => product && { v: `${product.id} v${product.version}`, lines: [`${product.delivers}.`, ...Object.entries(product.prices).map(([k, v]) => `Price ${k}: ${product.currency} ${v}`), ...(product.pilot_terms ? [`Pilot: ${product.pilot_terms}`] : []),
+    offer: () => product && { v: `${product.id} v${product.version}`, lines: [`${product.delivers}.`, ...Object.entries(product.prices).map(([k, v]) => `Price ${k}: ${product.currency} ${v}`), `Time: work starts within ${product.capacity.lead_time_days} days of a signed order. We run ${product.capacity.pilots} at a time.`, ...(product.pilot_terms ? [`Pilot: ${product.pilot_terms}`] : []),
       ...product.evidence.map(e => `Claim ${e.id}: ${e.claim}`), ...product.limits.map(l => `Limit: ${l}`), ...product.objections.map(o => `If asked "${o.asks}": ${o.answer}`)] },
     fit: () => product && { v: `${product.id} v${product.version}`, lines: [`A team fits when: ${product.fits.join('; ')}`, ...product.limits.map(l => `Limit: ${l}`)] },
     pipeline: () => ({ v: 'memory', lines: pipelineLines(pipeline({ store, memory, owner, now })) }),
