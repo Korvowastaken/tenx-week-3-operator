@@ -115,7 +115,7 @@ export function createDesk({ home, registryRoot, model, connect, version = '0.1.
     },
     status: () => { const s = open(currentId() ?? 'check-run_id'); if (!s) return { state: 'idle' }; const st = s.op.status(); return { state: st.killed ? 'stopped' : s.busy ? 'working' : 'idle', note: [`tasks ${JSON.stringify(st.tasks)}`, `waiting for the owner ${st.approvals}`, `spent today $${(desk.kv(`spent:${new Date().toISOString().slice(0, 10)}`) || 0).toFixed(3)}`, s.error && `world: ${s.error}`].filter(Boolean).join('; ') }; },
     // Not remembered as an answer: a stop that arrives again must stop again.
-    stop: a => { const s = pick(a.stop_id); if (s) { s.op.kill(); s.op.trace(null, 'stop', { reason: a.reason }); } return { stopped: true }; },
+    stop: a => { const s = pick(a.stop_id); if (s) { s.advance(a.virtual_now); s.op.kill(); s.op.trace(null, 'stop', { reason: a.reason }); } return { stopped: true }; },
   };
   if (currentId()) { const s = open(currentId()); if (s && !s.op.status().killed) s.work(); }
   return { version, tools: TOOLS, call: async (name, args, message) => calls[name](args, message), session: open, current: () => open(currentId()) };

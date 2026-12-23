@@ -12,6 +12,7 @@
   "check": "node src/registry.mjs",
   "owner": "node --no-warnings src/owner.mjs",
   "rehearse": "node --no-warnings market/rehearsal.mjs",
+  "view": "node --no-warnings viewer/build.mjs",
   "week": "node --no-warnings market/week.mjs"
  },
  "dependencies": {
