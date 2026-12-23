@@ -20,6 +20,8 @@ export function startViewer({ port = 8791, host = '127.0.0.1', home = path.resol
     for (const f of dirs(path.join(home, 'watch'))) { const note = path.join(home, 'watch', f), w = json(note); if (w && !alive(w.pid)) { fs.rmSync(note, { force: true }); continue; } if (w && !found.some(r => r.dir === w.dir) && fs.existsSync(path.join(w.dir, 'operator.db'))) found.push({ id: `practice-${w.pid}`, name: w.name, kind: 'live', dir: w.dir, at: w.started }); }
     found.sort((a, b) => b.at.localeCompare(a.at));
     for (const d of dirs(recorded).sort().reverse()) if (fs.existsSync(path.join(recorded, d, 'summary.json'))) found.push({ id: `recorded-${d}`, name: `Run ${parseInt(d, 10) || ''}: ${words(d)}`, kind: 'recorded', dir: path.join(recorded, d), at: '' });
+    // Practice runs that finished, wherever under var/ they were written.
+    for (const d of dirs(home)) { const f = fs.statSync(path.join(home, d, 'summary.json'), { throwIfNoEntry: false }); if (f && !found.some(r => r.kind === 'live' && r.id.startsWith('practice-') && Date.parse(r.at) > f.mtimeMs)) found.push({ id: `finished-${d}-${Math.round(f.mtimeMs)}`, name: `Finished: ${words(d)}, ${f.mtime.toISOString().slice(0, 16).replace('T', ' ')} UTC`, kind: 'recorded', dir: path.join(home, d), at: '' }); }
     return found;
   }
   const tell = (event, data) => { for (const c of clients) c.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`); };
