@@ -12,7 +12,8 @@ Node 22 or later. `npm install`, then:
 | `npm run check` | checks every registry entry against its schema |
 | `npm run week -- --out runs/one` | the four-week sales run with real models. `--days 3` for less, `--cap 0.5` to limit dollars, `--model scripted` for a free rehearsal |
 | `npm run rehearse -- --out var/reh --model scripted` | the same four weeks through the front door: the service as its own process, the market behind MCP, three kill -9. `--live` uses the deployed service and real models |
-| `npm run view` | builds `var/viewer/viewer.html` from the recorded runs: every customer across the days, what happened, when and why. `-- --live` shows the session the service is running now |
+| `npm run dev` | the live viewer on http://localhost:8791, this machine only. Follows a practice run, or the deployed service's Sim Hours session, as it happens. It only reads. `deploy/tenx-viewer.service` keeps it running; then there is no need to start it |
+| `npm run view` | builds `var/viewer/viewer.html` from the recorded runs: every customer across the days, what happened, when and why. `-- --live` does the same for the current session |
 | `npm start` | the front door Sim Hours calls (`operator` contract 1), on port 8790 |
 | `npm run owner -- list` | what waits for the owner. Also `status`, `approve <id>`, `reject <id> <why>`, `stop`, `resume` |
 
@@ -30,7 +31,7 @@ Two secrets, both read from files outside the repository: `OPENROUTER_KEY_FILE` 
 | `src/memory.mjs`, `src/store.mjs` | memory in three scopes, and the SQLite file that survives a restart |
 | `src/frontdoor/` | the signed MCP server, one session per run, and the client for the world's own tools |
 | `market/` | 30 teams, the owner's script, the four-week runner, and an audit that does not trust the policy |
-| `viewer/` | turns a run's trace into a story (`story.mjs`) and the page that shows it (`page.html`) |
+| `viewer/` | turns a run's trace into a story (`story.mjs`), the page that shows it (`page.html`) and the live server (`server.mjs`) |
 | `runs/` | the recorded four-week runs, with traces and memory |
 | `evals/` | the model bake-off behind `config/models.json` |
 

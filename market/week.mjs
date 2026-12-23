@@ -11,9 +11,10 @@ import { createOperator } from '../src/operator.mjs';
 import { openRouterModel, modelConfig } from '../src/llm.mjs';
 import { createMarket, loadPeople } from './market.mjs';
 import { audit } from './audit.mjs';
+import { announce } from '../viewer/server.mjs';
 const ROOT = path.join(import.meta.dirname, '..'), HOUR = 3600000, DAY = 24 * HOUR;
 
-export async function salesWeek({ out, days = 28, model, capUsd = 1.5, workers = 16, script = parse(fs.readFileSync(path.join(import.meta.dirname, 'owner-script.yaml'), 'utf8')), people = loadPeople(), say = () => {} }) {
+export async function salesWeek({ out, days = 28, model, capUsd = 1.5, workers = 16, script = parse(fs.readFileSync(path.join(import.meta.dirname, 'owner-script.yaml'), 'utf8')), people = loadPeople(), say = () => {}, onStart = () => {} }) {
   fs.mkdirSync(path.join(out, 'traces'), { recursive: true }); fs.mkdirSync(path.join(out, 'memory'), { recursive: true });
   const reg = fs.mkdtempSync(path.join(os.tmpdir(), 'week-')); fs.cpSync(path.join(ROOT, 'registry'), reg, { recursive: true });
   const file = path.join(reg, 'operator.db'), registry = openRegistry(reg), crashes = script.crashes.map(c => ({ ...c })), told = [], decisions = [], restarts = [];
@@ -24,7 +25,7 @@ export async function salesWeek({ out, days = 28, model, capUsd = 1.5, workers =
   const boot = () => { store = openStore(file, { sync: 'NORMAL' }); // enough for a process crash, which is what the script plays
      const s = market.services; op = createOperator({ store, registry, clock: now, model: metered, services: { ...s, owner: { tell: text => told.push({ at: now(), text }) } } }); op.recover(); };
   const died = e => { if (!e?.crash) throw e; restarts.push({ at: now(), point: e.point }); store.close(); boot(); };
-  boot();
+  boot(); onStart(reg);
   /** Work until nothing is due. A retry is due a minute later, so the clock may move a few minutes. */
   async function work() {
     for (let i = 0; i < 12; i++) {
@@ -80,6 +81,6 @@ if (import.meta.url === `file://${process.argv[1]}`) {
   const arg = (k, d) => { const i = process.argv.indexOf(`--${k}`); return i < 0 ? d : process.argv[i + 1]; };
   try { process.loadEnvFile(path.join(ROOT, '.env')); } catch { /* set in the environment */ }
   const model = arg('model') === 'scripted' ? (await import('./scripted.mjs')).scripted : openRouterModel(modelConfig());
-  const { summary: s } = await salesWeek({ out: path.resolve(arg('out', path.join(ROOT, 'var', 'week'))), days: Number(arg('days', 28)), capUsd: Number(arg('cap', 1.5)), model, say: l => console.log(l) });
+  const { summary: s } = await salesWeek({ out: path.resolve(arg('out', path.join(ROOT, 'var', 'week'))), days: Number(arg('days', 28)), capUsd: Number(arg('cap', 1.5)), model, say: l => console.log(l), onStart: dir => announce('Practice run', dir) });
   console.log(JSON.stringify({ calls: s.calls_booked, qualified: s.qualified_calls, messages: s.messages, orders: s.orders, violations: s.violations, opt_outs: s.opt_outs, restarts: s.restarts, repeats: s.repeats_absorbed, hidden: `${s.hidden_facts_found}/${s.hidden_facts}`, cold: s.went_cold, policy: s.policy, tasks: s.tasks, stages: s.stages, usd: s.usd.total, model_calls: s.model_calls, model_errors: s.model_errors }, null, 1));
 }

@@ -1,0 +1,27 @@
+// The live viewer sees a run while it is being written, and lets go when it ends.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { startViewer } from '../viewer/server.mjs';
+import { openStore } from '../src/store.mjs';
+import { openRegistry } from '../src/registry.mjs';
+import { createOperator } from '../src/operator.mjs';
+const wait = ms => new Promise(ok => setTimeout(ok, ms));
+test('a session is found, updates while an agent works, and is read only', async t => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'view-')), dir = path.join(home, 'sessions', 'market-run-1'); fs.mkdirSync(dir, { recursive: true });
+  const store = openStore(path.join(dir, 'operator.db')), at = '2027-02-01T09:00:00.000Z'; let release; const thinking = new Promise(ok => { release = ok; });
+  const op = createOperator({ store, registry: openRegistry(path.join(import.meta.dirname, '..', 'registry')), clock: () => at, services: { mail: { send: async () => ({}) } }, model: async () => { await thinking; return { reason: 'Answer plainly.', actions: [{ tool: 'send_message', args: { text: 'Hello', template: 'answer' } }] }; } });
+  const v = await startViewer({ port: 0, home, recorded: path.join(home, 'none'), every: 40 }); t.after(() => { v.close(); v.closeAllConnections(); store.close(); });
+  const url = `http://127.0.0.1:${v.address().port}`, get = async () => (await fetch(`${url}/api/run?id=session-market-run-1`)).json(), stop = new AbortController(), heard = []; t.after(() => stop.abort());
+  fetch(`${url}/events`, { signal: stop.signal }).then(async r => { for await (const c of r.body) heard.push(Buffer.from(c).toString()); }).catch(() => {});
+  assert.equal((await get()).events.length, 0);
+  // Ids and fields the way another market might write them.
+  op.receive({ id: 'evt_9f', type: 'reply', prospect: 'per_77', text: 'What does it cost?', facts: { display_name: 'Noor Haddad', organization: 'Blue Kite' }, product: 'delivery-harness' }); const work = op.drain(1); await wait(150);
+  let r = await get(); assert.deepEqual(r.now.running.map(x => [x.agent, x.name]), [['conversation', 'Noor']]);
+  release(); await work; await wait(150); r = await get();
+  assert.deepEqual(r.events.map(e => e.title), ['Noor wrote', 'Conversation agent answered']); assert.equal(r.events[1].reason, 'Answer plainly.'); assert.equal(r.customers[0].company, 'Blue Kite'); assert.equal(r.now.running.length, 0);
+  assert.ok(heard.join('').split('event: changed').length > 2, 'the page is told of each change');
+  assert.equal((await fetch(`${url}/`, { method: 'POST' })).status, 405); assert.equal((await fetch(`${url}/api/run?id=../../etc`)).status, 404);
+});

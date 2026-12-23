@@ -14,6 +14,7 @@ import { openStore } from '../src/store.mjs';
 import { sign } from '../src/frontdoor/auth.mjs';
 import { createMarket, loadPeople } from './market.mjs';
 import { audit } from './audit.mjs';
+import { announce } from '../viewer/server.mjs';
 const ROOT = path.join(import.meta.dirname, '..'), HOUR = 3600000, wait = ms => new Promise(ok => setTimeout(ok, ms));
 
 const s = { type: 'string' }, tool = (name, description, properties, required = Object.keys(properties)) => ({ name, description, inputSchema: { type: 'object', properties, required } });
@@ -54,7 +55,7 @@ async function serve({ market, script, token, crashed }) {
   return { url: `http://127.0.0.1:${server.address().port}/mcp`, asks, told, seen, used, decide, close: () => { server.close(); server.closeAllConnections(); } };
 }
 
-export async function rehearse({ out, days = 28, scripted = false, live = false, say = () => {}, script = parse(fs.readFileSync(path.join(import.meta.dirname, 'owner-script.yaml'), 'utf8')), people = loadPeople() }) {
+export async function rehearse({ out, days = 28, scripted = false, live = false, say = () => {}, onStart = () => {}, script = parse(fs.readFileSync(path.join(import.meta.dirname, 'owner-script.yaml'), 'utf8')), people = loadPeople() }) {
   fs.mkdirSync(path.join(out, 'traces'), { recursive: true });
   const home = live ? path.join(ROOT, 'var') : fs.mkdtempSync(path.join(os.tmpdir(), 'rehearsal-')), runId = `rehearsal-${new Date().toISOString().replace(/\D/g, '').slice(0, 14)}`;
   const secretFile = live ? path.join(process.env.HOME, '.secrets/operator-signing-secret') : path.join(home, 'x.secret'); if (!live) fs.writeFileSync(secretFile, `whsec_${crypto.randomBytes(32).toString('base64')}\n`, { mode: 0o600 });
@@ -88,6 +89,7 @@ export async function rehearse({ out, days = 28, scripted = false, live = false,
   try {
     await up(); const about = await call('describe', {});
     await call('start_session', { run_id: runId, brief: 'You run sales for the delivery harness. Read your registry, find people it can help, and book calls.', client_name: 'The owner', goal: { text: 'Book qualified calls with teams the harness can help', measure: 'calls_booked' }, virtual_now: now(), world: { mcp_url: world.url, operator_token: token } });
+    onStart(dir);
     for (let t = market.onDay(1, 8); t <= market.onDay(days, 20); t += HOUR) {
       market.at.now = Math.max(t, market.at.now); const d = market.day(t), h = new Date(t).getUTCHours(), weekday = new Date(t).getUTCDay() % 6 !== 0;
       for (const e of script.events) if (e.day === d && e.hour === h) {
@@ -115,6 +117,6 @@ export async function rehearse({ out, days = 28, scripted = false, live = false,
 
 if (import.meta.url === `file://${process.argv[1]}`) {
   const arg = (k, d) => { const i = process.argv.indexOf(`--${k}`); return i < 0 ? d : process.argv[i + 1]; };
-  const { summary: r } = await rehearse({ out: path.resolve(arg('out', path.join(ROOT, 'var', 'rehearsal'))), days: Number(arg('days', 28)), scripted: arg('model') === 'scripted', live: process.argv.includes('--live'), say: l => console.log(l) });
+  const { summary: r } = await rehearse({ out: path.resolve(arg('out', path.join(ROOT, 'var', 'rehearsal'))), days: Number(arg('days', 28)), scripted: arg('model') === 'scripted', live: process.argv.includes('--live'), say: l => console.log(l), onStart: dir => announce('Rehearsal through the front door', dir) });
   console.log(JSON.stringify({ ...r, decisions: r.decisions.length, owner_told: r.owner_told.length, refused: r.refused.length }, null, 1));
 }

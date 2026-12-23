@@ -3,7 +3,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { parse } from 'yaml';
-import { openStore } from '../src/store.mjs';
+import { DatabaseSync } from 'node:sqlite';
 const ROOT = path.join(import.meta.dirname, '..'), DAY = 86400000;
 const read = f => JSON.parse(fs.readFileSync(f, 'utf8')), cap = s => s && s[0].toUpperCase() + s.slice(1);
 export const TOOL = { send_message: 'send a message', send_quote: 'send a quote', book_call: 'book a call', remember: 'remember a fact', promise: 'note a promise', set_stage: 'move the customer to another stage', leave_alone: 'never write to them again', submit_order: 'send an order to the delivery harness', assign_task: 'give another agent a task', forecast: 'make a forecast', report_to_owner: 'report to the owner' };
@@ -11,28 +11,40 @@ const SOURCE = { rules: "the owner's rules", offer: 'the offer and live prices',
 const NAME = { fit: 'Found', found: 'Found', 'not fit': 'Not a fit', contacted: 'Contacted', replied: 'Talking', 'call booked': 'Call booked', pilot: 'Pilot', closed: 'Closed', 'left alone': 'Left alone' };
 const AGENT = { lead: 'Lead', research: 'Research', outreach: 'Outreach', conversation: 'Conversation', pilot: 'Pilot' };
 
-/** A run folder, or a live session folder that holds operator.db. */
-export function load(dir) {
+/** A run's database, opened so that this side can never write to it. */
+export function peek(dir) {
+  const db = new DatabaseSync(path.join(dir, 'operator.db'), { readOnly: true }); db.exec('PRAGMA busy_timeout=3000');
+  const all = sql => db.prepare(sql).all(), kv = k => JSON.parse(db.prepare('SELECT v FROM kv WHERE k=?').get(k)?.v ?? 'null');
+  // Changes whenever anything worth showing does.
+  return { all, kv, close: () => db.close(), version: () => JSON.stringify(all("SELECT (SELECT coalesce(max(id),0) FROM traces) t,(SELECT count(*) FROM messages) m,(SELECT count(*) FROM approvals WHERE state='pending') a,(SELECT group_concat(id) FROM tasks WHERE state='running') r,(SELECT count(*) FROM tasks WHERE state='queued') q,(SELECT group_concat(v) FROM kv WHERE k IN ('clock','killed')) k")[0]) };
+}
+/** A run folder, or a session folder that holds operator.db. */
+export function load(dir, open = null) {
   const db = path.join(dir, 'operator.db'), people = {};
   if (fs.existsSync(db)) {
-    const s = openStore(db), rows = s.all('SELECT * FROM traces ORDER BY id').map(r => ({ ...r, detail: JSON.parse(r.detail) }));
+    const s = open ?? peek(dir), rows = s.all('SELECT * FROM traces ORDER BY id').map(r => ({ ...r, detail: JSON.parse(r.detail) }));
     for (const r of s.all("SELECT subject,key,value FROM memory WHERE scope='prospect' AND replaced_by IS NULL AND source LIKE 'event %'")) (people[r.subject] ??= {})[r.key] = r.value;
-    const out = { name: path.basename(dir), rows, messages: s.all('SELECT * FROM messages ORDER BY at,rowid'), people, asked: s.all('SELECT id,args FROM approvals').map(a => ({ key: a.id, text: JSON.parse(a.args).text })), restarts: [], script: null, violations: null }; s.close(); return out;
+    const out = { name: path.basename(dir), rows, messages: s.all('SELECT * FROM messages ORDER BY at,rowid'), people, asked: s.all('SELECT id,args FROM approvals').map(a => ({ key: a.id, text: JSON.parse(a.args).text ?? JSON.parse(a.args).spec })), restarts: [], script: null, violations: null,
+      taskWho: new Map(s.all('SELECT id,prospect FROM tasks').map(t => [t.id, t.prospect])),
+      now: { clock: s.kv('clock') ?? rows.at(-1)?.at ?? null, stopped: !!s.kv('killed'), queued: s.all("SELECT count(*) n FROM tasks WHERE state='queued'")[0].n, running: s.all("SELECT id,agent,kind,prospect who FROM tasks WHERE state='running' ORDER BY id"), waiting: s.all("SELECT a.id,a.agent,a.tool,a.args,t.prospect who FROM approvals a LEFT JOIN tasks t ON t.id=a.task WHERE a.state='pending' ORDER BY a.at").map(({ args, ...a }) => ({ ...a, text: JSON.parse(args).text ?? JSON.parse(args).spec ?? '' })) } };
+    if (!open) s.close(); return out;
   }
   for (const t of parse(fs.readFileSync(path.join(ROOT, 'market/prospects.yaml'), 'utf8'))) for (const p of t.people) people[p.id] = { name: p.name, role: p.role, company: t.team, ...t.known };
   const sum = read(path.join(dir, 'summary.json')), rows = fs.readdirSync(path.join(dir, 'traces')).sort().flatMap(f => fs.readFileSync(path.join(dir, 'traces', f), 'utf8').trim().split('\n').map(l => JSON.parse(l)));
   return { name: path.basename(dir), rows, messages: read(path.join(dir, 'messages.json')), people, asked: (sum.decisions || []).filter(d => d.text).map(d => ({ key: d.key.replace(/^ask:/, ''), text: d.text.replace(/^\w+ asks to \w+ for \S+: /, '').replace(/ \((?:[^()]|\([^()]*\))*\)$/, '') })), days: sum.days, restarts: sum.restarts || [], script: parse(fs.readFileSync(path.join(ROOT, 'market/owner-script.yaml'), 'utf8')), violations: sum.violations?.length ?? null };
 }
 
-export function story({ name, days = 1, rows, messages, people, asked, restarts, script, violations }) {
-  const t0 = Date.parse(`${rows[0].at.slice(0, 10)}T00:00:00Z`), day = at => Math.floor((Date.parse(at) - t0) / DAY) + 1, events = [], add = e => events.push({ day: day(e.at), ...e });
-  const who = id => people[id]?.name || cap(id), first = id => who(id).split(' ')[0], msg = new Map(messages.map(m => [m.id, m])), asks = new Map(asked.map(a => [a.key, a.text]));
+export function story({ name, days = 1, rows, messages, people, asked, restarts, script, violations, taskWho = new Map(), now = null }) {
+  const begin = rows[0]?.at ?? messages[0]?.at ?? now?.clock ?? new Date().toISOString();
+  const t0 = Date.parse(`${begin.slice(0, 10)}T00:00:00Z`), day = at => Math.floor((Date.parse(at) - t0) / DAY) + 1, events = [], add = e => events.push({ day: day(e.at), ...e });
+  // Each market names its fields its own way.
+  const field = (id, ...ks) => ks.map(k => people[id]?.[k]).find(v => typeof v === 'string' && v), who = id => field(id, 'name', 'full_name', 'display_name', 'person_name') || cap(String(id)), first = id => who(id).split(' ')[0], msg = new Map(messages.map(m => [m.id, m])), asks = new Map(asked.map(a => [a.key, a.text]));
   const tasks = Map.groupBy(rows.filter(r => r.task), r => r.task), plans = new Map();
   for (const r of rows) if (r.step === 'action' && r.detail.tool === 'assign_task') { const why = rows.findLast(x => x.id < r.id && x.task === r.task && x.step === 'model')?.detail.reason; for (const k of [`plan:${r.detail.args.prospect}:${r.detail.args.kind}`]) (plans.get(k) ?? plans.set(k, []).get(k)).push({ at: r.at, why }); }
   const person = task => /^(?:reply|prospect\.found|pilot\.signed|order\.updated|followup\.due):(?:found:|[a-z]-)?([a-z]+)/.exec(task)?.[1] ?? /^plan:([^:]+)/.exec(task)?.[1] ?? null;
   const inbound = task => msg.get(`in:${task.replace(/^reply:/, '')}`);
   // Live sessions use the market's own ids, so the customer is looked up instead of read from the task's name.
-  const of = task => { const base = task.replace(/^redo:/, '').replace(/#.*$/, ''); return inbound(base)?.prospect ?? messages.find(m => m.id.startsWith(`${base}#`))?.prospect ?? (people[person(base)] ? person(base) : null) ?? (/^redo:order:([a-z]+)/.exec(task)?.[1] ?? null); };
+  const of = task => { if (taskWho.has(task)) return taskWho.get(task); const base = task.replace(/^redo:/, '').replace(/#.*$/, ''); return inbound(base)?.prospect ?? messages.find(m => m.id.startsWith(`${base}#`))?.prospect ?? (people[person(base)] ? person(base) : null) ?? (/^redo:order:([a-z]+)/.exec(task)?.[1] ?? null); };
   const cause = (task, id, at) => {
     if (task.startsWith('redo:')) return ['The owner', 'Asked for it to be written again'];
     if (task.startsWith('reply:')) return [`${first(id)} wrote`, inbound(task)?.text ?? ''];
@@ -48,7 +60,7 @@ export function story({ name, days = 1, rows, messages, people, asked, restarts,
   const tags = a => { const x = a.args || {}; return [x.slot && x.slot.replace('T', ' '), x.price != null && `EUR ${x.price}`, x.discount_pct > 0 && `${x.discount_pct}% off`, x.change != null && `change ${x.change}`, a.tool === 'assign_task' && `${x.kind}: ${first(x.prospect)}`].filter(Boolean).map(String); };
   const verdict = c => c.tier === 'never' ? ['Refused', c.why.join('; ')] : c.tier === 'wait' ? ['Needs the owner', c.why.join('; ')] : ['Allowed', c.tier === 'act_and_tell' ? 'and the owner is told' : ''];
 
-  for (const m of messages) if (m.direction === 'in') add({ at: m.at, n: 0, who: m.prospect, kind: 'in', title: `${first(m.prospect)} wrote`, text: m.text, status: 'Received' });
+  for (const m of messages) if (m.direction === 'in') add({ k: `m:${m.id}`, at: m.at, n: 0, who: m.prospect, kind: 'in', title: `${first(m.prospect)} wrote`, text: m.text, status: 'Received' });
   for (const [task, list] of tasks) {
     const id = of(task), agent = list[0].agent, act = { turns: [], checks: [] }; let run = act, late = null, open = true;
     for (const r of list) {
@@ -61,7 +73,7 @@ export function story({ name, days = 1, rows, messages, people, asked, restarts,
       else if (r.step === 'decision') {
         const c = late?.check, tool = c?.tool ?? act.turns.flatMap(t => t.checks).find(c => c.tier === 'wait')?.tool ?? 'send_quote', noun = tool === 'submit_order' ? 'an order' : tool === 'send_quote' ? 'a quote' : 'a message', text = c?.args?.text ?? c?.args?.spec ?? asks.get(d.id) ?? '';
         const yes = d.state === 'approved', gone = d.state === 'void';
-        add({ at: r.at, n: r.id, who: id, kind: 'owner', agent: 'owner', big: yes && tool !== 'send_message' ? (tool === 'submit_order' ? 'Order sent' : 'Quote sent') : null, title: yes ? `The owner approved ${noun}` : gone ? `${cap(noun)} was not sent: it was out of date` : `The owner turned down ${noun}`, text, status: yes ? 'Approved' : 'Not sent', reason: d.reason || null, tags: c ? tags(c) : [],
+        add({ k: `d:${r.id}`, at: r.at, n: r.id, who: id, kind: 'owner', agent: 'owner', big: yes && tool !== 'send_message' ? (tool === 'submit_order' ? 'Order sent' : 'Quote sent') : null, title: yes ? `The owner approved ${noun}` : gone ? `${cap(noun)} was not sent: it was out of date` : `The owner turned down ${noun}`, text, status: yes ? 'Approved' : 'Not sent', reason: d.reason || null, tags: c ? tags(c) : [],
           chain: [{ t: `${AGENT[agent]} agent asked`, x: text, c: agent }, { t: yes || gone ? 'The owner approved' : 'The owner said no', x: gone ? '' : d.reason || '', c: 'owner' }, ...(c ? [{ t: `Checked again: ${verdict({ ...c, tier: c.tier === 'wait' ? 'act' : c.tier })[0].toLowerCase()}`, x: gone ? d.reason : 'Prices and rules as they are now', c: gone ? 'bad' : 'rule' }] : []), { t: yes ? 'Sent' : 'Not sent', x: '', c: yes ? 'ok' : 'bad' }], steps: [] }); late = null;
       }
     }
@@ -72,31 +84,33 @@ export function story({ name, days = 1, rows, messages, people, asked, restarts,
     const [ct, cx] = cause(task, id, act.at), chain = [{ t: ct, x: cx, c: 'start' }];
     for (const [i, t] of act.turns.entries()) { chain.push({ t: i ? `${AGENT[agent]} agent tried again` : `${AGENT[agent]} agent`, x: t.reason, c: agent }); const no = t.checks.find(c => c.tier === 'never'), wait = t.checks.find(c => c.tier === 'wait'); if (t.checks.length) chain.push(no ? { t: 'Rules: refused', x: no.why.join('; '), c: 'bad' } : wait ? { t: 'Rules: ask the owner', x: wait.why.join('; '), c: 'rule' } : { t: 'Rules: allowed', x: '', c: 'rule' }); }
     chain.push({ t: parts.length ? cap(parts[0]) : stuck ? 'Handed to the owner' : 'Nothing to do', x: sent && !has('book_call') ? '' : has('book_call')?.args.slot.replace('T', ' ') ?? '', c: stuck ? 'bad' : 'ok' });
-    add({ at: act.at, n: act.n, who: id, kind: has('book_call') ? 'call' : waits.length ? 'owner' : sent ? 'out' : agent === 'lead' ? 'plan' : 'note', agent, title, text: sent?.args.text ?? has('report_to_owner')?.args.text ?? asks.get(waits[0]?.key ?? `${task}#0.0`) ?? '', reason: act.turns.at(-1).reason, refused: refused.length, tags: done.filter(c => !['remember', 'promise', 'assign_task'].includes(c.tool)).flatMap(tags),
+    add({ k: `t:${task}`, at: act.at, n: act.n, who: id, kind: has('book_call') ? 'call' : waits.length ? 'owner' : sent ? 'out' : agent === 'lead' ? 'plan' : 'note', agent, title, text: sent?.args.text ?? has('report_to_owner')?.args.text ?? asks.get(waits[0]?.key ?? `${task}#0.0`) ?? '', reason: act.turns.at(-1).reason, refused: refused.length, tags: done.filter(c => !['remember', 'promise', 'assign_task'].includes(c.tool)).flatMap(tags),
       status: stuck ? 'Refused' : waits.length ? 'Waiting' : has('book_call') ? 'Booked' : sent ? 'Sent' : 'Done', big: has('book_call') ? 'Call booked' : has('leave_alone') ? 'Left alone' : null, chain,
       usd: act.turns.reduce((n, t) => n + (t.usd || 0), 0), steps: act.turns.map(t => ({ model: t.model, ms: t.ms, tokens: t.tokens, usd: t.usd, version: t.version, read: t.sources, reason: t.reason, does: t.checks.map(c => ({ what: TOOL[c.tool] ?? c.tool, v: verdict(c), again: !!c.again, tags: c.done ? tags(c) : [], text: ['remember', 'promise', 'forecast'].includes(c.tool) && c.args ? `${c.args.key ?? c.args.id ?? c.args.measure}: ${c.args.value ?? c.args.text}` : '' })) })), error: act.error });
-    if (task.startsWith('pilot.signed:')) add({ at: act.at, n: act.n - 0.5, who: id, kind: 'call', big: 'Pilot signed', title: `${first(id)} signed a pilot`, status: 'Signed', text: '' });
+    if (task.startsWith('pilot.signed:')) add({ k: `p:${task}`, at: act.at, n: act.n - 0.5, who: id, kind: 'call', big: 'Pilot signed', title: `${first(id)} signed a pilot`, status: 'Signed', text: '' });
     for (const c of done) if (c.tool === 'remember') (people[id] ??= {}).learned = [...(people[id].learned || []), { at: act.at, k: c.args.key, v: c.args.value }];
   }
   const system = [];
   for (const r of rows) {
-    if (r.step === 'opt_out') add({ at: r.at, n: r.id, who: r.detail.prospect, kind: 'note', big: 'Left alone', title: `${first(r.detail.prospect)} asked to be left alone`, text: '', status: 'Stopped', reason: 'Code recognised the request before any agent read it. Everything planned for them was cancelled.' });
+    if (r.step === 'opt_out') add({ k: `o:${r.id}`, at: r.at, n: r.id, who: r.detail.prospect, kind: 'note', big: 'Left alone', title: `${first(r.detail.prospect)} asked to be left alone`, text: '', status: 'Stopped', reason: 'Code recognised the request before any agent read it. Everything planned for them was cancelled.' });
     if (r.step === 'kill') system.push({ at: r.at, title: 'Everything stopped', text: 'The owner used the kill switch.' }); if (r.step === 'release') system.push({ at: r.at, title: 'Work started again', text: 'The owner released the kill switch.' });
   }
   for (const c of restarts) system.push({ at: c.at, title: 'The service was killed', text: `On purpose, ${c.point}. It restarted and carried on without repeating anything.` });
   for (const e of script?.events || []) if (e.do === 'price') system.push({ at: new Date(t0 + (e.day - 1) * DAY + e.hour * 3600000).toISOString(), title: `Price went from EUR ${e.from} to EUR ${e.to}`, text: 'The owner changed the price per change.' });
-  const last = rows.at(-1).at; for (const s of system.filter(s => s.at <= last)) add({ ...s, n: -1, who: null, kind: 'system', status: 'Event' });
+  // Without a script, a price change shows as a new version of the product's entry.
+  if (!script) { const seen = {}; for (const r of rows) if (r.step === 'model') { const v = r.detail.context?.sources?.find(s => s.source === 'offer')?.version, [p, n] = (v ?? '').split(' v'); if (n) { if (seen[p] && +n > seen[p]) system.push({ at: r.at, title: `The offer changed: ${p} is now version ${n}`, text: 'The owner edited the product entry. Every message from here on uses the new one.' }); seen[p] = Math.max(seen[p] ?? 0, +n); } } }
+  const last = [rows.at(-1)?.at, messages.at(-1)?.at, begin].filter(Boolean).sort().at(-1); for (const s of system.filter(s => s.at <= last)) add({ k: `s:${s.at}${s.title}`, ...s, n: -1, who: null, kind: 'system', status: 'Event' });
   events.sort((a, b) => a.at.localeCompare(b.at) || a.n - b.n).forEach((e, i) => { e.i = i; });
 
   // Where each customer stood, and from when.
   const RANK = ['Not a fit', 'Left alone', 'Closed', 'Found', 'Contacted', 'Talking', 'Call booked', 'Pilot'], bars = {};
   const move = (id, at, s) => { if (!id || !s) return; const b = bars[id] ??= []; const now = b.at(-1)?.s; if (now === s || now === 'Left alone' || (s === 'Talking' && ['Call booked', 'Pilot'].includes(now)) || (s === 'Contacted' && now && now !== 'Found')) return; b.push({ at, s }); };
-  const moves = [...messages.map(m => [m.at, m.prospect, m.direction === 'in' ? 'Talking' : 'Contacted', 1]), ...rows.flatMap(r => r.step === 'opt_out' ? [[r.at, r.detail.prospect, 'Left alone', 3]] : r.step === 'action' && r.detail.tool === 'set_stage' ? [[r.at, of(r.task), NAME[r.detail.args.stage], ['fit', 'found'].includes(r.detail.args.stage) ? 0 : 2]] : r.step === 'action' && r.detail.tool === 'book_call' ? [[r.at, of(r.task), 'Call booked', 3]] : r.step === 'model' && r.task.startsWith('pilot.signed:') ? [[r.at, of(r.task), 'Pilot', 3]] : [])];
+  const moves = [...rows.filter(r => r.step === 'model' && r.task?.startsWith('prospect.found:')).map(r => [r.at, of(r.task), 'Found', -1]), ...messages.map(m => [m.at, m.prospect, m.direction === 'in' ? 'Talking' : 'Contacted', 1]), ...rows.flatMap(r => r.step === 'opt_out' ? [[r.at, r.detail.prospect, 'Left alone', 3]] : r.step === 'action' && r.detail.tool === 'set_stage' ? [[r.at, of(r.task), NAME[r.detail.args.stage], ['fit', 'found'].includes(r.detail.args.stage) ? 0 : 2]] : r.step === 'action' && r.detail.tool === 'book_call' ? [[r.at, of(r.task), 'Call booked', 3]] : r.step === 'model' && r.task.startsWith('pilot.signed:') ? [[r.at, of(r.task), 'Pilot', 3]] : [])];
   for (const [at, id, s] of moves.sort((a, b) => a[0].localeCompare(b[0]) || a[3] - b[3])) move(id, at, s);
   // A stage left within the same moment was never really a place they stood.
   for (const id in bars) bars[id] = bars[id].filter((b, i, l) => i === l.length - 1 || b.at !== l[i + 1].at);
-  const customers = Object.keys(bars).map(id => ({ id, name: who(id), ...Object.fromEntries(['role', 'company', 'size', 'builds', 'stack', 'backlog'].map(k => [k, people[id]?.[k]]).filter(([, v]) => v)), learned: people[id]?.learned || [], bars: bars[id], now: bars[id].at(-1).s })).sort((a, b) => RANK.indexOf(b.now) - RANK.indexOf(a.now) || a.name.localeCompare(b.name));
+  const customers = Object.keys(bars).map(id => ({ id, name: who(id), role: field(id, 'role', 'title', 'job_title'), company: field(id, 'company', 'company_name', 'organization', 'organisation', 'account', 'team'), ...Object.fromEntries(['size', 'builds', 'stack', 'backlog'].map(k => [k, people[id]?.[k]]).filter(([, v]) => v)), learned: people[id]?.learned || [], bars: bars[id], now: bars[id].at(-1).s })).sort((a, b) => RANK.indexOf(b.now) - RANK.indexOf(a.now) || a.name.localeCompare(b.name));
   const tally = f => messages.filter(m => m.direction === 'out').reduce((o, m) => ({ ...o, [f(m)]: (o[f(m)] || 0) + 1 }), {});
   const acts = rows.filter(r => r.step === 'action'), n = t => acts.filter(r => r.detail.tool === t).length;
-  return { name, start: new Date(t0).toISOString(), days: Math.max(day(last), days), totals: { calls: new Set(acts.filter(r => r.detail.tool === 'book_call').map(r => of(r.task))).size, messages: messages.filter(m => m.direction === 'out').length, orders: n('submit_order'), refused: rows.filter(r => r.step === 'policy' && r.detail.tier === 'never').length, usd: rows.reduce((s, r) => s + (r.usd || 0), 0), violations }, sent: tally(m => m.prospect), sentDay: tally(m => day(m.at)), customers, events };
+  return { name, now: now && { ...now, running: now.running.map(t => ({ ...t, name: t.who && first(t.who) })), waiting: now.waiting.map(t => ({ ...t, name: t.who && who(t.who) })) }, start: new Date(t0).toISOString(), days: Math.max(day(last), now ? 7 : 1, days), totals: { calls: new Set(acts.filter(r => r.detail.tool === 'book_call').map(r => of(r.task))).size, messages: messages.filter(m => m.direction === 'out').length, orders: n('submit_order'), refused: rows.filter(r => r.step === 'policy' && r.detail.tier === 'never').length, usd: rows.reduce((s, r) => s + (r.usd || 0), 0), violations }, sent: tally(m => m.prospect), sentDay: tally(m => day(m.at)), customers, events };
 }

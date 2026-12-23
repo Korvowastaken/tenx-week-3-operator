@@ -1,0 +1,15 @@
+[Unit]
+Description=Week 3 run viewer (reads only, this machine only, port 8791)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=t3
+WorkingDirectory=/home/t3/projects/tenx-week-3-operator
+Environment=NODE_NO_WARNINGS=1
+ExecStart=/usr/bin/node viewer/server.mjs
+Restart=always
+RestartSec=2
+
+[Install]
+WantedBy=multi-user.target
