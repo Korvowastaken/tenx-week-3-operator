@@ -4,7 +4,7 @@ import path from 'node:path';
 import { startServer } from './frontdoor/server.mjs';
 import { createDesk } from './frontdoor/sessions.mjs';
 import { worldClient, bind, worldServices } from './frontdoor/world.mjs';
-import { openRouterModel } from './llm.mjs';
+import { openRouterModel, modelConfig } from './llm.mjs';
 
 const ROOT = path.join(import.meta.dirname, '..');
 try { process.loadEnvFile(path.join(ROOT, '.env')); } catch { /* the environment may already hold it */ }
@@ -23,8 +23,7 @@ async function connect({ world, dir }) {
   log('world', { tools: tools.map(t => t.name), bound: Object.fromEntries(Object.entries(bound).map(([k, b]) => [k, b.tool.name])) });
   return worldServices({ client, bound, log });
 }
-const models = JSON.parse(fs.readFileSync(path.join(ROOT, 'config', 'models.json'), 'utf8'));
-const desk = createDesk({ home, registryRoot: path.join(ROOT, 'registry'), model: openRouterModel({ models: models.tiers }), connect, log });
+const desk = createDesk({ home, registryRoot: path.join(ROOT, 'registry'), model: openRouterModel(modelConfig()), connect, log });
 const server = await startServer({ desk, secrets, port: Number(process.env.PORT || 8790), log });
 log('started', { port: server.address().port });
 for (const s of ['SIGTERM', 'SIGINT']) process.on(s, () => { server.close(); setTimeout(() => process.exit(0), 200); });

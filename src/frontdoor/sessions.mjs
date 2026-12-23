@@ -28,7 +28,7 @@ export function translate({ event_id, kind, payload = {}, virtual_now }) {
   return { type, id: event_id, prospect: first(payload, WHO), text: first(payload, ['text', 'body', 'message', 'content']) ?? '', product: first(payload, ['product_id', 'product']), at: virtual_now, facts: type === 'prospect.found' ? rest : {}, payload };
 }
 
-export function createDesk({ home, registryRoot, model, connect, version = '0.1.0', waitMs = 25000, workers = 4, log = () => {} }) {
+export function createDesk({ home, registryRoot, model, connect, version = '0.1.0', waitMs = 25000, workers = 8, log = () => {} }) {
   fs.mkdirSync(home, { recursive: true, mode: 0o700 });
   const desk = openStore(path.join(home, 'desk.db')), sessions = new Map();
   const safe = id => String(id).replace(/[^\w.-]/g, '_').slice(0, 100);
@@ -52,7 +52,7 @@ export function createDesk({ home, registryRoot, model, connect, version = '0.1.
       const got = await list(); const rows = Array.isArray(got) ? got : Object.values(got || {}).find(Array.isArray) || [];
       for (const r of rows) { const who = first(r, ['id', ...WHO]); if (who) s.op.receive({ id: `found:${who}`, type: 'prospect.found', prospect: who, product: s.product(r.product), facts: r }); }
     };
-    s.work = () => { s.busy++; return Promise.all(Array.from({ length: workers }, () => s.op.tick(500))).then(async () => { if (s.op.checkPipeline(`due:${store.kv('clock')}`)) await Promise.all(Array.from({ length: workers }, () => s.op.tick(500))); }).catch(e => log('work', { run: id, error: String(e?.message || e) })).finally(() => { s.busy--; }); };
+    s.work = () => { s.busy++; return s.op.drain(workers).then(async () => { if (s.op.checkPipeline(`due:${store.kv('clock')}`)) await s.op.drain(workers); }).catch(e => log('work', { run: id, error: String(e?.message || e) })).finally(() => { s.busy--; }); };
     s.op.recover(); sessions.set(id, s); return s;
   }
   const currentId = () => desk.kv('current');

@@ -1,16 +1,43 @@
 # The operator agent
 
-`npm test` runs it against fake services with a scripted model. `npm run check` validates the registries. Node 22 or later.
+A team of agents that sells what its owner registers. A lead agent plans; four specialists research teams, write first notes, hold conversations and run paid pilots. Every action passes the owner's rules before it happens. Every prospect in this repository is simulated.
+
+## Run it
+
+Node 22 or later. `npm install`, then:
+
+| Command | What it does |
+|---|---|
+| `npm test` | all tests: the core, the front door over real HTTP, and four simulated weeks with a scripted model. About 10 seconds, no key needed |
+| `npm run check` | checks every registry entry against its schema |
+| `npm run week -- --out runs/one` | the four-week sales run with real models. `--days 3` for less, `--cap 0.5` to limit dollars, `--model scripted` for a free rehearsal |
+| `npm start` | the front door Sim Hours calls (`operator` contract 1), on port 8790 |
+| `npm run owner -- list` | what waits for the owner. Also `status`, `approve <id>`, `reject <id> <why>`, `stop`, `resume` |
+
+Two secrets, both read from files outside the repository: `OPENROUTER_KEY_FILE` (named in `.env`) and `OPERATOR_SECRET_FILE` (default `~/.secrets/operator-signing-secret`).
+
+## Where things are
 
 | Path | What |
 |---|---|
-| `registry/` | the owner, products and agents as YAML entries, checked against the schemas in `src/registry.mjs` |
+| `registry/` | the owner, products and agents as YAML entries, checked by `src/registry.mjs` |
 | `src/operator.mjs` | the executor: one loop for every agent, events, approvals, recovery, kill switch |
 | `src/policy.mjs` | the tier of every action, and the rules no agent record can loosen |
 | `src/context.mjs` | what each agent sees, from where, within its token budget |
+| `src/pipeline.mjs` | where each prospect stands and what is due, computed in code |
 | `src/memory.mjs`, `src/store.mjs` | memory in three scopes, and the SQLite file that survives a restart |
-| `test/core.test.mjs` | the five interim failures first, then crashes, claims, limits and forgetting |
+| `src/frontdoor/` | the signed MCP server, one session per run, and the client for the world's own tools |
+| `market/` | 30 teams, the owner's script, the four-week runner, and an audit that does not trust the policy |
+| `evals/` | the model bake-off behind `config/models.json` |
 
-Models: `config/models.json`, chosen by `evals/bakeoff.mjs` (results in `evals/`). The key is read from the file named by `OPENROUTER_KEY_FILE` in `.env`, which git ignores.
+## The market week
 
-Not built yet: the Sim Hours front door, the 30-team market, the four-week sales run and the evals on repeated runs.
+`src/frontdoor/world.mjs` reads the world's tool list at the start of a session and picks a tool for each job: send, book, order, ask the owner, tell the owner, list prospects. `var/frontdoor.jsonl` shows what it picked, and `var/sessions/<run>/tools.json` holds the full list. If a pick is wrong, name the tool in `config/world-map.json`: `{"send": {"tool": "crm_send", "args": {"text": "body_md"}}}`. A job with no tool fails and goes to the owner.
+
+## Credits
+
+The code here is our own. Libraries: `yaml` and `zod`. Models run through OpenRouter: Mistral 5 Flash for everyday work, Claude Haiku 5.5 for planning. Requests are signed with the Standard Webhooks scheme.
+
+## Not built yet
+
+The evals on repeated runs, `FAILURES.md`, and the written documents. The simulated delivery channel in `market/` follows Factory contract v1 but is not the Week 2 harness itself.

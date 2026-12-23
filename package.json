@@ -9,7 +9,9 @@
  "scripts": {
   "start": "node src/main.mjs",
   "test": "node --test --test-timeout=20000 'test/*.test.mjs'",
-  "check": "node src/registry.mjs"
+  "check": "node src/registry.mjs",
+  "owner": "node --no-warnings src/owner.mjs",
+  "week": "node --no-warnings market/week.mjs"
  },
  "dependencies": {
   "yaml": "^2.9.1",

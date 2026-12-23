@@ -121,11 +121,11 @@ export function createOperator({ store, registry, services, model, clock = () =>
           return finish('queued', 'R11 daily model spend is used up');
         }
         const ctx = assemble({ record, task, registry, memory, store, now: clock() });
-        const out = await model({ agent: record.id, tier: record.model.tier, max_tokens: record.model.max_output_tokens, system: ctx.system, context: ctx.text, task: { kind: task.kind, prospect: task.prospect, note: task.input.note }, tools: Object.fromEntries(Object.keys(record.tools).map(t => [t, FIELDS[t]])), history });
+        const t0 = Date.now(), out = await model({ agent: record.id, tier: record.model.tier, max_tokens: record.model.max_output_tokens, system: ctx.system, context: ctx.text, task: { kind: task.kind, prospect: task.prospect, note: task.input.note }, tools: Object.fromEntries(Object.keys(record.tools).map(t => [t, FIELDS[t]])), history });
         plan = (out.actions || []).map(a => ({ tool: String(a.tool), args: Object.fromEntries(Object.entries(a.args || {}).filter(([k]) => FIELDS[a.tool]?.includes(k))) }));
         // Saved before anything is done: a restart carries out this plan and does not ask the model for a different one.
         store.run('INSERT INTO checkpoints VALUES(?,?,?)', task.id, turn, JSON.stringify(plan));
-        trace(task, 'model', { turn, context: ctx.manifest, model: out.model, reason: out.reason, actions: plan.map(a => a.tool) }, out.usd || 0);
+        trace(task, 'model', { turn, context: ctx.manifest, model: out.model, tokens: out.tokens, ms: Date.now() - t0, reason: out.reason, actions: plan.map(a => a.tool) }, out.usd || 0);
       }
       if (!plan.length) break;
       let again = false;
@@ -158,6 +158,19 @@ export function createOperator({ store, registry, services, model, clock = () =>
     return n;
   }
 
+  /** Several workers until nothing is due. A worker with nothing to do stays while another is busy, whose task may make more. */
+  async function drain(workers = 4) {
+    let dead = null;
+    await Promise.all(Array.from({ length: workers }, async () => {
+      for (;;) {
+        if (dead) return; let did = 0;
+        try { did = await tick(1); } catch (e) { dead = e; }
+        if (!did) { if (dead || store.kv('killed') || !store.get("SELECT 1 FROM tasks WHERE state='running' LIMIT 1")) return; await new Promise(ok => setTimeout(ok, 20)); }
+      }
+    }));
+    if (dead) throw dead;
+  }
+
   /** The owner's decision. The action is checked again now, so an approval given on an old price does not go out. */
   async function decide(id, decision, note = '', text = null) {
     const a = store.get('SELECT * FROM approvals WHERE id=?', id);
@@ -175,7 +188,7 @@ export function createOperator({ store, registry, services, model, clock = () =>
     const why = (r.why || []).join('; '); again(why); return settle('void', why);
   }
 
-  return { memory, receive, addTask, tick, decide, trace,
+  return { memory, receive, addTask, tick, drain, decide, trace,
     pending: () => store.all("SELECT * FROM approvals WHERE state='pending' ORDER BY at,id").map(a => ({ ...a, args: JSON.parse(a.args) })),
     kill: () => { store.kv('killed', true); trace(null, 'kill'); }, release: () => { store.kv('killed', false); trace(null, 'release'); },
     /** Call once at start: work that was running when the process died goes back in the queue. */

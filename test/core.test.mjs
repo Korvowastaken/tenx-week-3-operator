@@ -191,3 +191,9 @@ test('an opt-out counts in other words too, by the wording check or by the agent
   const s = setup({ model: () => [{ tool: 'leave_alone', args: {} }, ...say('Goodbye')] });
   s.op.receive({ id: 'r', type: 'reply', prospect: 'x', text: 'I would rather this was the last I heard of you.', product: P }); await s.op.tick(); assert.equal(s.w.sent.length, 0); assert.ok(s.op.memory.optedOut('x'));
 });
+
+test('workers wait for the lead, so the tasks it hands out run side by side', async () => {
+  let now = 0, most = 0; const wait = ms => new Promise(ok => setTimeout(ok, ms));
+  const s = setup({ model: async r => { if (r.agent === 'lead') { await wait(60); return ['a', 'b', 'c', 'd'].map(prospect => ({ tool: 'assign_task', args: { agent: 'outreach', kind: 'first-message', prospect, product: P } })); } most = Math.max(most, ++now); await wait(60); now--; return say(`Hi ${r.task.prospect}`, { template: 'first-note' }); } });
+  s.op.heartbeat('a'); await s.op.drain(4); assert.equal(s.w.sent.length, 4); assert.equal(most, 4);
+});
