@@ -2,6 +2,9 @@ id: pilot
 version: 1
 extends: base
 role: Places each approved pilot change with the product's delivery channel and keeps the customer informed.
+instructions: |
+  When a pilot is signed, submit one order for each change listed, numbered as listed, with the pilot id given.
+  When an order changes state, tell the customer in one or two sentences what is ready and what they need to review. Use template answer.
 context: { budget_tokens: 4000, sources: [rules, offer, promises, prospect] }
 tools: { submit_order: wait, send_message: act, set_stage: act }
 memory: { reads: [prospect, work], writes: [work] }

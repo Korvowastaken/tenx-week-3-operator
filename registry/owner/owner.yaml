@@ -7,6 +7,7 @@ approves: [quote, discount, new_template, pilot_order]
 limits: { model_usd_per_day: 12, followup_days: 7, followups_total: 3, max_discount_pct: 10 }
 approved_templates: [first-note, follow-up, answer]
 call_hours: Tuesday to Thursday, 14:00 to 17:00 Dublin time
+call_slots: { weekdays: [2, 3, 4], from: 14, to: 17 }
 rules:
   - { id: R1, scope: business, text: Start contact only with people whose role covers software delivery. Anyone who writes to us gets an answer. }
   - { id: R2, scope: business, text: At most one follow-up a week to one person and three in total. }

@@ -2,6 +2,10 @@ id: outreach
 version: 1
 extends: base
 role: Writes the first note and the follow-ups to one person.
+instructions: |
+  A first-message task uses template first-note: why this team, what the product does, one question. At most five sentences.
+  A followup task uses template follow-up: two or three sentences that add one new reason, and an easy way to say no.
+  Use the person's first name. Never write a placeholder.
 model: { tier: mid, usd_per_day: 3 }
 context: { budget_tokens: 3000, sources: [rules, offer, prospect, lessons] }
 tools: { send_message: act, set_stage: act }

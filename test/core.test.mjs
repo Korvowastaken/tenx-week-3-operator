@@ -184,3 +184,10 @@ test('a heartbeat wakes the lead only when something is due, and shows it only t
   s.wait(2); assert.equal(s.op.checkPipeline('2'), false); s.wait(5); assert.equal(s.op.checkPipeline('3'), true); await s.op.tick();
   assert.equal(s.w.sent.length, 2); assert.equal(s.op.pipeline()[0].followups, 1);
 });
+
+test('an opt-out counts in other words too, by the wording check or by the agent', async () => {
+  for (const text of ['Kindly take my address off your list.', 'Remove us from your list', "Please don't contact us again", 'No more emails, thanks']) { const s = setup({ model: () => say('Hello') }); assert.ok(s.op.receive({ id: 'r', type: 'reply', prospect: 'x', text, product: P }).optedOut, text); }
+  for (const text of ['Can you take this off our hands?', 'We never got your email', 'Leave the invoice with me']) { const s = setup(); assert.ok(!s.op.receive({ id: 'r', type: 'reply', prospect: 'x', text, product: P }).optedOut, text); }
+  const s = setup({ model: () => [{ tool: 'leave_alone', args: {} }, ...say('Goodbye')] });
+  s.op.receive({ id: 'r', type: 'reply', prospect: 'x', text: 'I would rather this was the last I heard of you.', product: P }); await s.op.tick(); assert.equal(s.w.sent.length, 0); assert.ok(s.op.memory.optedOut('x'));
+});

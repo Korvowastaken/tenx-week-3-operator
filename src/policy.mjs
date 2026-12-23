@@ -61,7 +61,16 @@ export function checkAction({ action, record, task, owner, product, memory, stor
     else if (Math.abs(args.price - list * (1 - (args.discount_pct || 0) / 100)) > 0.01) raise('never', `R4 ${args.price} does not follow from the live price ${list}`);
     if ((args.discount_pct || 0) > owner.limits.max_discount_pct) raise('never', `R5 ${args.discount_pct}% is above the owner's limit`);
   }
+  if (tool === 'book_call') {
+    const s = owner.call_slots, at = Date.parse(/^\d{4}-\d\d-\d\dT\d\d:\d\d$/.test(args.slot) ? `${args.slot}Z` : args.slot);
+    if (Number.isNaN(at)) { if (!args.slot || /\s/.test(args.slot)) raise('never', 'the slot must be a date and time such as 2027-01-05T15:00'); }
+    else if (at <= Date.parse(now)) raise('never', 'that time has passed');
+    else if (s) { const d = new Date(at), h = d.getUTCHours() + d.getUTCMinutes() / 60; if (!s.weekdays.includes(d.getUTCDay()) || h < s.from || h >= s.to) raise('never', `the owner takes calls ${owner.call_hours}`); }
+  }
   if (tool === 'submit_order') {
+    const pilot = memory.now('work', task.prospect, 'pilot_id')?.value;
+    if (pilot && args.pilot !== pilot) raise('never', `R9 this customer's pilot is ${pilot}`);
+    if (!Number.isInteger(Number(args.change)) || Number(args.change) < 1) raise('never', 'R9 one order per change: change is a number from 1');
     raise('wait', 'R9 a pilot order waits for the owner');
     if (memory.now('work', task.prospect, 'pilot')?.value !== 'signed') raise('never', 'R9 there is no signed pilot');
   }

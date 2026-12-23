@@ -8,10 +8,10 @@ import { checkAction } from './policy.mjs';
 import { pipeline, standing } from './pipeline.mjs';
 
 const TRIGGER = { reply: 'conversation', 'prospect.found': 'research', 'followup.due': 'outreach', 'pilot.signed': 'pilot', 'order.updated': 'pilot' };
-const OPT_OUT = /\b(unsubscribe|opt(?:ing)?[ -]?out|(?:take|remove) me (?:off|from)|stop (?:writing|emailing|contacting|messaging)|(?:do not|don't|never) (?:write|email|contact|message)(?: to)? me|leave me alone)\b/i;
+const OPT_OUT = /\b(unsubscribe|opt(?:ing)?[ -]?out|(?:take|remove) (?:me|us|my \w+(?: address)?|our \w+(?: address)?) (?:off|from)|stop (?:writing|emailing|contacting|messaging)|(?:do not|don't|never) (?:write|email|contact|message)(?: to)? (?:me|us)(?: again)?|leave (?:me|us) alone|no (?:more|further) (?:emails|messages|contact))\b/i;
 // What a model may put in an action. Anything else, such as a source or an approval flag, is dropped before the policy sees it.
 export const FIELDS = { send_message: ['text', 'template', 'claims', 'price', 'discount_pct'], send_quote: ['text', 'item', 'price', 'discount_pct', 'claims'], book_call: ['slot'], remember: ['key', 'value'], promise: ['id', 'text'], set_stage: ['stage'],
-  submit_order: ['pilot', 'change', 'spec'], assign_task: ['agent', 'kind', 'prospect', 'product', 'step'], report_to_owner: ['text'], forecast: ['measure', 'value', 'by', 'why'] };
+  leave_alone: [], submit_order: ['pilot', 'change', 'spec'], assign_task: ['agent', 'kind', 'prospect', 'product', 'step'], report_to_owner: ['text'], forecast: ['measure', 'value', 'by', 'why'] };
 const RESERVED = new Set(['opted_out']);
 
 export function createOperator({ store, registry, services, model, clock = () => new Date().toISOString() }) {
@@ -25,6 +25,15 @@ export function createOperator({ store, registry, services, model, clock = () =>
     return store.run("INSERT OR IGNORE INTO tasks(id,agent,kind,prospect,input,state,due,created) VALUES(?,?,?,?,?,'queued',?,?)", id, agent, kind, prospect, JSON.stringify(input), due, clock()).changes === 1;
   }
 
+  /** Nothing goes to this person again: what is queued or waiting for them ends here. */
+  function leaveAlone(prospect, source, at = clock()) {
+    memory.write({ scope: 'prospect', subject: prospect, key: 'opted_out', value: 'yes', source, at });
+    memory.write({ scope: 'work', subject: prospect, key: 'stage', value: 'left alone', source, at });
+    store.run("UPDATE tasks SET state='cancelled', note='opted out' WHERE prospect=? AND state IN ('queued','waiting')", prospect);
+    store.run("UPDATE approvals SET state='void', reason='opted out' WHERE state='pending' AND task IN (SELECT id FROM tasks WHERE prospect=?)", prospect);
+    trace(null, 'opt_out', { prospect, source });
+  }
+
   /** Take in an event once. An opt-out is recorded here, in code, before any agent reads the message. */
   function receive({ id, type, prospect = null, text = '', product = null, at = clock(), facts = {}, ...rest }) {
     return store.tx(() => {
@@ -36,16 +45,12 @@ export function createOperator({ store, registry, services, model, clock = () =>
       if (type === 'reply') {
         store.run("INSERT INTO messages VALUES(?,?,'in','reply',?,NULL,?)", `in:${id}`, prospect, text, at);
         if (OPT_OUT.test(text)) {
-          memory.write({ scope: 'prospect', subject: prospect, key: 'opted_out', value: 'yes', source: `reply ${id}`, at });
-          memory.write({ scope: 'work', subject: prospect, key: 'stage', value: 'left alone', source: `reply ${id}`, at });
-          store.run("UPDATE tasks SET state='cancelled', note='opted out' WHERE prospect=? AND state IN ('queued','waiting')", prospect);
-          store.run("UPDATE approvals SET state='void', reason='opted out' WHERE state='pending' AND task IN (SELECT id FROM tasks WHERE prospect=?)", prospect);
-          trace(null, 'opt_out', { prospect, event: id });
+          leaveAlone(prospect, `reply ${id}`, at);
           return { optedOut: true };
         }
         if (!['call booked', 'pilot', 'left alone'].includes(memory.now('work', prospect, 'stage')?.value)) stage('replied');
       }
-      if (type === 'pilot.signed') memory.write({ scope: 'work', subject: prospect, key: 'pilot', value: 'signed', source: `event ${id}`, at }), stage('pilot');
+      if (type === 'pilot.signed') memory.write({ scope: 'work', subject: prospect, key: 'pilot', value: 'signed', source: `event ${id}`, at }), rest.pilot_id && memory.write({ scope: 'work', subject: prospect, key: 'pilot_id', value: rest.pilot_id, source: `event ${id}`, at }), stage('pilot');
       const agent = TRIGGER[type]; if (!agent) return { recorded: true };
       addTask({ id: `${type}:${id}`, agent, kind: type === 'followup.due' ? 'followup' : type, prospect, input: { trigger: `${type} ${id}`, product: product ?? memory.now('work', prospect, 'product')?.value ?? null, ...rest } });
       return { task: `${type}:${id}` };
@@ -63,11 +68,13 @@ export function createOperator({ store, registry, services, model, clock = () =>
   }
 
   const perform = {
-    async send_message(a, t, key, stamp) { const r = await services.mail.send({ to: t.prospect, text: a.text, key }); store.run("INSERT OR IGNORE INTO messages VALUES(?,?,'out',?,?,?,?)", key, t.prospect, t.kind, a.text, JSON.stringify(stamp), clock()); if (['found', 'fit', undefined].includes(memory.now('work', t.prospect, 'stage')?.value)) perform.set_stage({ stage: 'contacted' }, t); return r; },
+    async send_message(a, t, key, stamp) { const r = await services.mail.send({ to: t.prospect, text: a.text, key, kind: t.kind }); store.run("INSERT OR IGNORE INTO messages VALUES(?,?,'out',?,?,?,?)", key, t.prospect, t.kind, a.text, JSON.stringify(stamp), clock()); if (['found', 'fit', undefined].includes(memory.now('work', t.prospect, 'stage')?.value)) perform.set_stage({ stage: 'contacted' }, t); return r; },
     async send_quote(a, t, key, stamp) { return perform.send_message(a, { ...t, kind: 'quote' }, key, stamp); },
     async book_call(a, t, key) { const r = await services.calendar.book({ who: t.prospect, slot: a.slot, key }); perform.set_stage({ stage: 'call booked' }, t); return r; },
     submit_order: (a, t, key) => services.delivery.submitOrder({ order_id: `${a.pilot}-${a.change}`, spec: a.spec, key }),
     remember(a, t) { if (RESERVED.has(a.key)) throw new Error(`${a.key} is set by the system`); memory.write({ scope: 'prospect', subject: t.prospect, key: a.key, value: a.value, source: t.input.trigger ?? t.id, at: clock() }); },
+    // For a request the wording check did not catch. It can only make us quieter, so an agent may do it alone.
+    leave_alone(a, t) { leaveAlone(t.prospect, t.input.trigger ?? t.id); },
     promise(a, t) { memory.write({ scope: 'work', subject: t.prospect, key: `promise:${a.id}`, value: a.text, source: t.id, at: clock() }); },
     set_stage(a, t) { memory.write({ scope: 'work', subject: t.prospect, key: 'stage', value: a.stage, source: t.id, at: clock() }); },
     // The step comes from what was already sent, not from the model, so two plans for the same step are one task.
@@ -174,6 +181,13 @@ export function createOperator({ store, registry, services, model, clock = () =>
     /** Call once at start: work that was running when the process died goes back in the queue. */
     recover: () => store.run("UPDATE tasks SET state='queued' WHERE state='running'").changes,
     pipeline: () => pipeline({ store, memory, owner: registry.owner(), now: clock() }),
+    /** Score the forecast for the week that ended, then have the lead review the goal and make the next one. */
+    weekly(n) {
+      const calls = store.get("SELECT count(*) n FROM effects WHERE tool='book_call' AND state='done'").n, said = memory.list('work', 'forecast').filter(e => !e.key.startsWith('score')).at(-1);
+      const value = said ? Number(/[\d.]+/.exec(said.value)?.[0]) : null;
+      memory.write({ scope: 'work', subject: 'forecast', key: `score week ${n}`, value: said ? `forecast ${value} for "${said.key}", now ${calls}, off by ${calls - value}` : `no forecast was made, now ${calls}`, source: `review week ${n}`, at: clock() });
+      return addTask({ id: `weekly:${n}`, agent: 'lead', kind: 'weekly-review', input: { trigger: `review week ${n}`, note: `Week ${n} has ended. Calls booked so far: ${calls}. The forecast is the total calls booked by the end of week ${n + 1}.` } });
+    },
     /** Wake the lead only when something is due. */
     checkPipeline(slot) { return this.pipeline().some(r => r.due) && this.heartbeat(slot); },
     heartbeat(slot = clock().slice(0, 13)) { return addTask({ id: `heartbeat:${slot}`, agent: 'lead', kind: 'plan', input: { trigger: `heartbeat ${slot}` } }); },

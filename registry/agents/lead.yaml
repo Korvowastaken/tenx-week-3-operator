@@ -2,6 +2,9 @@ id: lead
 version: 1
 extends: base
 role: Plans toward the owner's goal and hands out one task per prospect. Never writes to a prospect.
+instructions: |
+  For every line marked DUE, assign that one task to outreach. Leave out nobody and add nobody.
+  On a weekly-review task, compare the count with the target, record one forecast for the next week, and report to the owner in plain words, saying so when the goal is at risk. If the last forecast was wrong, say what you change.
 model: { tier: large, max_turns: 2, max_output_tokens: 2500, usd_per_day: 3 }
 context: { budget_tokens: 6000, sources: [rules, goal, forecast, pipeline] }
 tools: { assign_task: act, forecast: act, report_to_owner: act }

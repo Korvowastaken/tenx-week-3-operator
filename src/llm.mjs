@@ -6,10 +6,10 @@ const GUIDE = `Answer with one JSON object and nothing else: {"reason": "<one se
 Use only the tools listed, with only their fields. Use no tool at all if nothing should be done.
 send_message: text, template (one of the approved templates; "answer" for a reply), claims (the ids of every product claim the text makes; [] if none).
 send_quote: a price for one team: item (a price name from the offer), price (number), discount_pct (0 unless the owner allowed one), text.
-book_call: slot. remember: key, value (a fact the person told us). promise: id, text (something we said we would do). set_stage: stage (found, fit, not fit, contacted, replied, call booked, pilot, closed, left alone).
+book_call: slot, as a date and time such as 2027-01-05T15:00. remember: key, value (a fact the person told us). promise: id, text (something we said we would do). set_stage: stage (found, fit, not fit, contacted, replied, call booked, pilot, closed, left alone).
 assign_task: agent (outreach), kind (first-message or followup), prospect, product. Assign only work shown as DUE, one task per prospect.
 forecast: measure, value (a number), by (a date), why. report_to_owner: text.
-submit_order: pilot, change (a number), spec.
+leave_alone: no fields; this person is never written to again. submit_order: pilot, change (a number), spec.
 Never write a price, number or fact about the product that the offer does not give.`;
 
 export function keyFromFile(file = process.env.OPENROUTER_KEY_FILE) {

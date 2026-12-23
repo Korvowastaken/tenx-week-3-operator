@@ -1,8 +1,8 @@
 // One SQLite file holds everything that has to survive a restart.
 import { DatabaseSync } from 'node:sqlite';
-export function openStore(file = ':memory:') {
+export function openStore(file = ':memory:', { sync = 'FULL' } = {}) {
   const db = new DatabaseSync(file);
-  db.exec(`PRAGMA journal_mode=WAL; PRAGMA busy_timeout=5000;
+  db.exec(`PRAGMA journal_mode=WAL; PRAGMA busy_timeout=5000; PRAGMA synchronous=${sync};
 CREATE TABLE IF NOT EXISTS events(id TEXT PRIMARY KEY, type TEXT, prospect TEXT, body TEXT, at TEXT);
 CREATE TABLE IF NOT EXISTS tasks(id TEXT PRIMARY KEY, agent TEXT, kind TEXT, prospect TEXT, input TEXT, state TEXT, due TEXT, created TEXT, note TEXT);
 CREATE TABLE IF NOT EXISTS checkpoints(task TEXT, turn INTEGER, plan TEXT, PRIMARY KEY(task,turn));

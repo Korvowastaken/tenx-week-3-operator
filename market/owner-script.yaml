@@ -1,0 +1,19 @@
+# What the simulated owner does during the four weeks. Day 1 is a Monday.
+start: 2027-01-04T08:00:00.000Z
+decides_at: [12, 17]
+away_days: [10, 11]
+quotes:
+  list_price: approve
+  discount: { decision: reject, note: No discount on a first pilot. Offer the list price. }
+  hype: { words: "excited|thrilled|amazing|perfect|game.chang", decision: reject, note: Leave out the hype. Say it plainly. }
+orders: approve
+templates: { decision: reject, note: Use one of the approved templates. }
+events:
+  - { day: 9, hour: 8, do: price, product: delivery-harness, item: per_change, from: 480, to: 520 }
+  - { day: 16, hour: 8, do: kill }
+  - { day: 16, hour: 14, do: resume }
+# Where the process dies: at the first such point on or after that day.
+crashes:
+  - { day: 4, point: after mail }
+  - { day: 11, point: before mail }
+  - { day: 12, point: after order }
