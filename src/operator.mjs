@@ -26,11 +26,12 @@ export function createOperator({ store, registry, services, model, clock = () =>
   }
 
   /** Take in an event once. An opt-out is recorded here, in code, before any agent reads the message. */
-  function receive({ id, type, prospect = null, text = '', product = null, at = clock(), ...rest }) {
+  function receive({ id, type, prospect = null, text = '', product = null, at = clock(), facts = {}, ...rest }) {
     return store.tx(() => {
       if (!store.run('INSERT OR IGNORE INTO events VALUES(?,?,?,?,?)', id, type, prospect, JSON.stringify({ text, ...rest }), at).changes) return { duplicate: true };
       const stage = value => memory.write({ scope: 'work', subject: prospect, key: 'stage', value, source: `event ${id}`, at });
       if (prospect && product) memory.write({ scope: 'work', subject: prospect, key: 'product', value: product, source: `event ${id}`, at });
+      for (const [key, value] of Object.entries(facts)) if (!RESERVED.has(key) && value != null) memory.write({ scope: 'prospect', subject: prospect, key, value: typeof value === 'object' ? JSON.stringify(value) : value, source: `event ${id}`, at });
       if (type === 'prospect.found' && !memory.now('work', prospect, 'stage')) stage('found');
       if (type === 'reply') {
         store.run("INSERT INTO messages VALUES(?,?,'in','reply',?,NULL,?)", `in:${id}`, prospect, text, at);
@@ -88,6 +89,9 @@ export function createOperator({ store, registry, services, model, clock = () =>
     if (v.tier === 'never') return { status: 'refused', why: v.why };
     if (v.tier === 'wait') {
       store.run("INSERT OR IGNORE INTO approvals VALUES(?,?,?,?,?,?,'pending',?,?,NULL)", key, task.id, record.id, action.tool, JSON.stringify(action.args), JSON.stringify(stamp), v.why.join('; '), clock());
+      const asked = await services.owner?.ask?.({ id: key, prospect: task.prospect, agent: record.id, tool: action.tool, args: action.args, why: v.why.join('; ') });
+      // The world may name the request itself; its decision will carry that name.
+      const theirs = asked?.approval_id ?? asked?.request_id ?? asked?.id; if (theirs) store.kv(`asked:${theirs}`, key);
       return { status: 'waiting', why: v.why };
     }
     const result = await once(key, action.tool, action.args, k => perform[action.tool](action.args, task, k, stamp));
@@ -130,11 +134,11 @@ export function createOperator({ store, registry, services, model, clock = () =>
     return finish(waiting ? 'waiting' : 'done');
   }
 
-  /** Run what is due. A task that fails is tried three times and then handed to the owner. */
+  /** Run what is due. Several ticks may run at once: a task is claimed by one, and one person has one task running. A task that fails is tried three times and then handed to the owner. */
   async function tick(max = 50) {
     let n = 0;
     while (n < max && !store.kv('killed')) {
-      const t = row(store.get("UPDATE tasks SET state='running' WHERE id=(SELECT id FROM tasks WHERE state='queued' AND due<=? ORDER BY due,created,id LIMIT 1) RETURNING *", clock()));
+      const t = row(store.get("UPDATE tasks SET state='running' WHERE id=(SELECT id FROM tasks WHERE state='queued' AND due<=? AND (prospect IS NULL OR prospect NOT IN (SELECT prospect FROM tasks WHERE state='running' AND prospect IS NOT NULL)) ORDER BY due,created,id LIMIT 1) RETURNING *", clock()));
       if (!t) break; n++;
       try { await runTask(t); } catch (e) {
         if (e?.crash) throw e; // tests stop the process here

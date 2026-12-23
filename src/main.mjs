@@ -1,0 +1,30 @@
+// Start the operator agent: the front door on PORT, sessions under var/.
+import fs from 'node:fs';
+import path from 'node:path';
+import { startServer } from './frontdoor/server.mjs';
+import { createDesk } from './frontdoor/sessions.mjs';
+import { worldClient, bind, worldServices } from './frontdoor/world.mjs';
+import { openRouterModel } from './llm.mjs';
+
+const ROOT = path.join(import.meta.dirname, '..');
+try { process.loadEnvFile(path.join(ROOT, '.env')); } catch { /* the environment may already hold it */ }
+const home = path.resolve(process.env.OPERATOR_HOME || path.join(ROOT, 'var')); fs.mkdirSync(home, { recursive: true, mode: 0o700 });
+const hide = (k, v) => (/token|secret|authorization|password|_key$/i.test(k) && typeof v === 'string' && k !== 'idempotency_key' ? '[hidden]' : v);
+export const log = (event, d = {}) => fs.appendFileSync(path.join(home, 'frontdoor.jsonl'), `${JSON.stringify({ at: new Date().toISOString(), event, ...d }, hide)}\n`, { mode: 0o600 });
+const secretFile = process.env.OPERATOR_SECRET_FILE || path.join(process.env.HOME, '.secrets', 'operator-signing-secret');
+const secrets = () => { try { return fs.readFileSync(secretFile, 'utf8').split('\n').map(s => s.trim()).filter(Boolean); } catch { return []; } };
+
+async function connect({ world, dir }) {
+  if (!world?.mcp_url) throw new Error('the session has no world address');
+  const name = ['operator_token', 'agent_token', 'app_token', 'token', ...Object.keys(world).filter(k => /token/i.test(k))].find(k => typeof world[k] === 'string');
+  const client = await worldClient({ url: world.mcp_url, token: name && world[name] }).connect();
+  const tools = await client.tools(); fs.writeFileSync(path.join(dir, 'tools.json'), JSON.stringify(tools, null, 1));
+  const file = path.join(ROOT, 'config', 'world-map.json'), bound = bind(tools, fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')) : {});
+  log('world', { tools: tools.map(t => t.name), bound: Object.fromEntries(Object.entries(bound).map(([k, b]) => [k, b.tool.name])) });
+  return worldServices({ client, bound, log });
+}
+const models = JSON.parse(fs.readFileSync(path.join(ROOT, 'config', 'models.json'), 'utf8'));
+const desk = createDesk({ home, registryRoot: path.join(ROOT, 'registry'), model: openRouterModel({ models: models.tiers }), connect, log });
+const server = await startServer({ desk, secrets, port: Number(process.env.PORT || 8790), log });
+log('started', { port: server.address().port });
+for (const s of ['SIGTERM', 'SIGINT']) process.on(s, () => { server.close(); setTimeout(() => process.exit(0), 200); });

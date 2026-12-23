@@ -1,0 +1,15 @@
+[Unit]
+Description=Week 3 operator agent (front door and sessions)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=t3
+WorkingDirectory=/home/t3/projects/tenx-week-3-operator
+Environment=NODE_NO_WARNINGS=1
+ExecStart=/usr/bin/node src/main.mjs
+Restart=always
+RestartSec=2
+
+[Install]
+WantedBy=multi-user.target

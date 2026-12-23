@@ -1,0 +1,109 @@
+// The desk behind the front door. One session is one run of the business: its own store, its own copy of the registries, its
+// own virtual clock and its own connection to the world. The contract check runs through the same code in a session of its
+// own, so checking the endpoint never touches a run in progress.
+import fs from 'node:fs';
+import path from 'node:path';
+import { openStore } from '../store.mjs';
+import { openRegistry } from '../registry.mjs';
+import { createOperator } from '../operator.mjs';
+import { parse, stringify } from 'yaml';
+
+const str = { type: 'string' }, obj = (properties, required = []) => ({ type: 'object', properties, required, additionalProperties: true });
+export const TOOLS = [
+  { name: 'describe', description: 'What this operator agent is.', inputSchema: obj({}) },
+  { name: 'start_session', description: 'Start a run toward a goal. The same run_id twice is one session.', inputSchema: obj({ run_id: str, brief: str, client_name: str, goal: obj({ text: str, measure: str }), virtual_now: str, world: obj({ mcp_url: str, expires_at: str }) }, ['run_id']) },
+  { name: 'deliver', description: 'Deliver one event. The same event_id twice is one event.', inputSchema: obj({ event_id: str, kind: str, virtual_now: str, payload: obj({}) }, ['event_id', 'kind']) },
+  { name: 'status', description: 'idle, working or stopped.', inputSchema: obj({}) },
+  { name: 'stop', description: 'The kill switch. Every action stops until the owner resumes.', inputSchema: obj({ stop_id: str, reason: str, virtual_now: str }) },
+];
+const first = (o, keys) => { for (const k of keys) if (o?.[k] != null && o[k] !== '') return typeof o[k] === 'object' ? first(o[k], ['id', 'person_id', 'email', 'name', 'text']) : String(o[k]); return null; };
+const WHO = ['prospect_id', 'person_id', 'persona_id', 'contact_id', 'lead_id', 'prospect', 'person', 'contact', 'from', 'sender', 'customer_id', 'customer'];
+const TYPES = [[/resume|release|restart/i, 'resume'], [/approv|decision|reject/i, 'decision'], [/order|deliver(?:y|ed)|pilot[._ -]?(?:status|update|progress)/i, 'order.updated'], [/sign/i, 'pilot.signed'], [/opt.?out|unsubscribe/i, 'opt_out'],
+  [/repl|inbound|message|mail/i, 'reply'], [/prospect|lead|signal|contact/i, 'prospect.found'], [/follow/i, 'followup.due'], [/heartbeat|tick|clock|day|week|schedule|timer/i, 'heartbeat']];
+
+/** The world's event in our words. A kind we do not know is kept and wakes the lead; it is never dropped. */
+export function translate({ event_id, kind, payload = {}, virtual_now }) {
+  const type = TYPES.find(([re]) => re.test(kind))?.[1] ?? 'other';
+  const { text, ...rest } = payload;
+  return { type, id: event_id, prospect: first(payload, WHO), text: first(payload, ['text', 'body', 'message', 'content']) ?? '', product: first(payload, ['product_id', 'product']), at: virtual_now, facts: type === 'prospect.found' ? rest : {}, payload };
+}
+
+export function createDesk({ home, registryRoot, model, connect, version = '0.1.0', waitMs = 25000, workers = 4, log = () => {} }) {
+  fs.mkdirSync(home, { recursive: true, mode: 0o700 });
+  const desk = openStore(path.join(home, 'desk.db')), sessions = new Map();
+  const safe = id => String(id).replace(/[^\w.-]/g, '_').slice(0, 100);
+
+  function open(id) {
+    if (sessions.has(id)) return sessions.get(id);
+    const dir = path.join(home, 'sessions', safe(id)), file = path.join(dir, 'session.json');
+    if (!fs.existsSync(file)) return null;
+    const start = JSON.parse(fs.readFileSync(file, 'utf8')), store = openStore(path.join(dir, 'operator.db'));
+    const s = { id, dir, store, start, services: null, busy: 0, error: null };
+    const link = () => (s.link ??= connect({ world: start.world, dir, log }).then(v => { s.services = v; s.error = null; return v; }).catch(e => { s.link = null; s.error = String(e.message || e); log('world', { run: id, error: s.error }); throw e; }));
+    const via = (group, fn) => async (...a) => (await link())[group][fn](...a);
+    s.registry = openRegistry(path.join(dir, 'registry'));
+    s.op = createOperator({ store, registry: s.registry, model, clock: () => store.kv('clock') || new Date().toISOString(),
+      services: { mail: { send: via('mail', 'send') }, calendar: { book: via('calendar', 'book') }, delivery: { submitOrder: via('delivery', 'submitOrder') }, owner: { tell: t => via('owner', 'tell')(t).catch(() => {}), ask: a => via('owner', 'ask')(a).catch(() => {}) } } });
+    s.advance = to => { if (to && !Number.isNaN(Date.parse(to))) { const t = new Date(to).toISOString(); if (!store.kv('clock') || t > store.kv('clock')) store.kv('clock', t); } };
+    s.product = named => { const live = s.registry.products(); return live.find(p => p.id === named)?.id ?? live.find(p => p.id === 'delivery-harness')?.id ?? live[0]?.id; };
+    /** Read the market's own list of prospects, when it has one. */
+    s.discover = async () => {
+      const list = (await link()).find; if (!list) return;
+      const got = await list(); const rows = Array.isArray(got) ? got : Object.values(got || {}).find(Array.isArray) || [];
+      for (const r of rows) { const who = first(r, ['id', ...WHO]); if (who) s.op.receive({ id: `found:${who}`, type: 'prospect.found', prospect: who, product: s.product(r.product), facts: r }); }
+    };
+    s.work = () => { s.busy++; return Promise.all(Array.from({ length: workers }, () => s.op.tick(500))).then(async () => { if (s.op.checkPipeline(`due:${store.kv('clock')}`)) await Promise.all(Array.from({ length: workers }, () => s.op.tick(500))); }).catch(e => log('work', { run: id, error: String(e?.message || e) })).finally(() => { s.busy--; }); };
+    s.op.recover(); sessions.set(id, s); return s;
+  }
+  const currentId = () => desk.kv('current');
+  const forCheck = id => String(id ?? '').startsWith('check-');
+  const pick = id => open(forCheck(id) ? 'check-run_id' : currentId() ?? 'check-run_id');
+  /** The first answer to a key is the answer to every repeat of it, across restarts. */
+  const answered = async (key, fn) => { const old = desk.kv(`answer:${key}`); if (old) return old; const out = await fn(); desk.kv(`answer:${key}`, out); return out; };
+  const within = (p, ms) => Promise.race([p.then(() => true), new Promise(ok => setTimeout(() => ok(false), ms).unref())]);
+
+  const calls = {
+    describe: () => { const r = openRegistry(registryRoot); return { contract: 'operator', contract_version: '1', name: 'operator-agent', version, repo_url: 'https://github.com/Korvowastaken/tenx-week-3-operator', agents: r.agents().map(a => a.id), models: [...new Set(Object.values(JSON.parse(fs.readFileSync(path.join(registryRoot, '..', 'config', 'models.json'), 'utf8')).tiers))] }; },
+    start_session: a => answered(`start:${a.run_id}`, () => {
+      const dir = path.join(home, 'sessions', safe(a.run_id)); fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+      fs.cpSync(registryRoot, path.join(dir, 'registry'), { recursive: true });
+      const f = path.join(dir, 'registry/owner/owner.yaml'), owner = parse(fs.readFileSync(f, 'utf8'));
+      if (!forCheck(a.run_id) && a.goal?.text) { owner.goal.text = a.goal.text; if (a.goal.measure) owner.goal.measure = a.goal.measure; for (const k of ['target', 'days']) if (Number(a.goal[k]) > 0) owner.goal[k] = Number(a.goal[k]); fs.writeFileSync(f, stringify(owner)); }
+      fs.writeFileSync(path.join(dir, 'session.json'), JSON.stringify(a), { mode: 0o600 });
+      if (!forCheck(a.run_id)) desk.kv('current', a.run_id);
+      const s = open(a.run_id); s.advance(a.virtual_now);
+      if (a.brief) s.op.memory.write({ scope: 'business', subject: 'brief', key: 'brief', value: a.brief, source: 'start_session', at: s.store.kv('clock') });
+      if (!forCheck(a.run_id)) s.discover().then(s.work).catch(() => {});
+      return { accepted: true };
+    }),
+    async deliver(a, message) {
+      const s = pick(a.event_id); if (!s) throw new Error('no session is open');
+      return answered(`event:${s.id}:${a.event_id}`, async () => {
+        s.advance(a.virtual_now); const e = translate(a), say = (status, summary) => ({ event_id: a.event_id, status, summary: String(summary).slice(0, 1500) });
+        s.op.trace(null, 'event', { id: a.event_id, kind: a.kind, as: e.type });
+        // An opt-out and the owner's decision to resume are taken in even while everything is stopped.
+        if (e.type === 'resume') { s.op.release(); s.work(); return say('handled', 'resumed'); }
+        if (e.type === 'opt_out' && e.prospect) { s.op.receive({ ...e, type: 'reply', text: 'unsubscribe', product: null }); return say('handled', `${e.prospect} will not be written to again`); }
+        if (e.type === 'decision') {
+          const wanted = first(a.payload, ['approval_id', 'request_id', 'idempotency_key', 'id']), waiting = s.op.pending();
+          // By the request's own id. Without one, only when this person has exactly one request waiting; never a guess between two.
+          const theirs = wanted ? [] : waiting.filter(x => s.store.get('SELECT prospect FROM tasks WHERE id=?', x.task)?.prospect === e.prospect);
+          const p = wanted ? waiting.find(x => x.id === wanted || `ask:${x.id}` === wanted || s.store.kv(`asked:${wanted}`) === x.id) : theirs.length === 1 ? theirs[0] : null;
+          if (!p) return say('deferred', 'no matching request is waiting');
+          const yes = /^(approved?|yes|true|accepted?|granted)$/i.test(first(a.payload, ['decision', 'status', 'outcome', 'approved']) ?? '') || /approved|granted/i.test(a.kind);
+          const r = await s.op.decide(p.id, yes ? 'approve' : 'reject', first(a.payload, ['note', 'reason', 'comment']) ?? ''); s.work(); return say(r.status === 'held' ? 'deferred' : 'handled', `${p.tool}: ${r.status}`);
+        }
+        if (['reply', 'followup.due', 'pilot.signed', 'order.updated', 'prospect.found'].includes(e.type) && e.prospect) s.op.receive({ ...e, product: e.product || !s.op.memory.now('work', e.prospect, 'product') ? s.product(e.product) : null });
+        else { s.op.receive({ id: e.id, type: 'other', text: JSON.stringify(a).slice(0, 4000), at: e.at }); if (!forCheck(a.event_id)) { await s.discover().catch(() => {}); s.op.checkPipeline(`event:${a.event_id}`); } }
+        if (s.op.status().killed) return say('deferred', 'stopped by the kill switch; kept for when the owner resumes');
+        const done = await within(s.work(), waitMs);
+        return say(done ? 'handled' : 'deferred', done ? `${e.type} taken in and worked on` : `${e.type} taken in; still working`);
+      });
+    },
+    status: () => { const s = open(currentId() ?? 'check-run_id'); if (!s) return { state: 'idle' }; const st = s.op.status(); return { state: st.killed ? 'stopped' : s.busy ? 'working' : 'idle', note: [`tasks ${JSON.stringify(st.tasks)}`, `waiting for the owner ${st.approvals}`, `spent today $${st.spent_today_usd.toFixed(3)}`, s.error && `world: ${s.error}`].filter(Boolean).join('; ') }; },
+    // Not remembered as an answer: a stop that arrives again must stop again.
+    stop: a => { const s = pick(a.stop_id); if (s) { s.op.kill(); s.op.trace(null, 'stop', { reason: a.reason }); } return { stopped: true }; },
+  };
+  if (currentId()) { const s = open(currentId()); if (s && !s.op.status().killed) s.work(); }
+  return { version, tools: TOOLS, call: async (name, args, message) => calls[name](args, message), session: open, current: () => open(currentId()) };
+}
