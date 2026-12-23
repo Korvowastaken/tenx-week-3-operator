@@ -205,8 +205,9 @@ export function createOperator({ store, registry, services, model, clock = () =>
     weekly(n) {
       const calls = store.get("SELECT count(*) n FROM effects WHERE tool='book_call' AND state='done'").n, said = memory.list('work', 'forecast').filter(e => !e.key.startsWith('score')).at(-1);
       const value = said ? Number(/[\d.]+/.exec(said.value)?.[0]) : null;
+      const week = store.get("SELECT count(*) n FROM messages WHERE direction='out' AND at>?", new Date(Date.parse(clock()) - 7 * 86400000).toISOString()).n;
       memory.write({ scope: 'work', subject: 'forecast', key: `score week ${n}`, value: said ? `forecast ${value} for "${said.key}", now ${calls}, off by ${calls - value}` : `no forecast was made, now ${calls}`, source: `review week ${n}`, at: clock() });
-      return addTask({ id: `weekly:${n}`, agent: 'lead', kind: 'weekly-review', input: { trigger: `review week ${n}`, note: `Week ${n} has ended. Calls booked so far: ${calls}. The forecast is the total calls booked by the end of week ${n + 1}.` } });
+      return addTask({ id: `weekly:${n}`, agent: 'lead', kind: 'weekly-review', input: { trigger: `review week ${n}`, note: `Week ${n} has ended. Messages sent in the last seven days: ${week}. Calls booked so far: ${calls}. That count includes people who have since signed a pilot, so it is higher than the call booked stage. Report only these figures and what the context shows. The forecast is the total calls booked by the end of week ${n + 1}.` } });
     },
     /** Wake the lead only when something is due. */
     checkPipeline(slot) { return this.pipeline().some(r => r.due) && this.heartbeat(slot); },

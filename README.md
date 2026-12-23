@@ -28,6 +28,7 @@ Two secrets, both read from files outside the repository: `OPENROUTER_KEY_FILE` 
 | `src/memory.mjs`, `src/store.mjs` | memory in three scopes, and the SQLite file that survives a restart |
 | `src/frontdoor/` | the signed MCP server, one session per run, and the client for the world's own tools |
 | `market/` | 30 teams, the owner's script, the four-week runner, and an audit that does not trust the policy |
+| `runs/` | the recorded four-week runs, with traces and memory |
 | `evals/` | the model bake-off behind `config/models.json` |
 
 ## The market week
