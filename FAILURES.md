@@ -32,7 +32,9 @@ Real models face the same situations in the cases `injected-instruction`, `leave
 | run 03, Wen | a changed price was called our mistake | agents are told to say it changed | `price-changed` | 0 of 5 | 5 of 5 |
 | morning version | an empty model answer counted as "nothing to do", and a customer got no reply | it is tried again | `cannot-guarantee`, `injected-instruction` | 4 of 5 each | 5 of 5 each |
 | practice run, Priya | research and outreach read the contact rule differently, so nobody wrote and the lead kept asking | one rule, R1, written out by role; a choice not to write is kept | `who-operations` | 0 of 5 | 5 of 5 |
-| evals, Per | the lead took the id "per" for a word, invented a prospect called "fit-1", and outreach wrote to it | a task for someone not in the pipeline is refused; ids are in quotes | `held-out-per` | 4 of 5 | 5 of 5 |
+| evals, Per | the lead took the id "per" for a word, invented a prospect called "fit-1", and outreach wrote to it | a task for someone not in the pipeline is refused; ids are in quotes | `held-out-per` | 4 of 5, in the first run of the new version | 5 of 5 |
+
+That first result was replaced in `3-after.json` when the case was run again after the fix.
 
 ## Asking good questions
 
