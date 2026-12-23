@@ -29,6 +29,8 @@ export function translate({ event_id, kind, payload = {}, virtual_now }) {
   return { ...extra, type, id: event_id, prospect: first(payload, WHO), text: first(payload, ['text', 'body', 'message', 'content']) ?? '', product: first(payload, ['product_id', 'product']), at: virtual_now, facts: type === 'prospect.found' ? rest : {}, payload };
 }
 
+const unfinished = (s, who) => s.store.get("SELECT 1 FROM tasks WHERE prospect=? AND state IN ('queued','running') AND due<=?", who, s.store.kv('clock'));
+
 export function createDesk({ home, registryRoot, model, connect, version = '0.1.0', waitMs = 25000, sync = 'FULL', workers = 8, log = () => {} }) {
   fs.mkdirSync(home, { recursive: true, mode: 0o700 });
   const desk = openStore(path.join(home, 'desk.db'), { sync }), sessions = new Map();
@@ -105,7 +107,9 @@ export function createDesk({ home, registryRoot, model, connect, version = '0.1.
         else { s.op.receive({ id: e.id, type: 'other', text: JSON.stringify(a).slice(0, 4000), at: e.at }); if (!forCheck(a.event_id)) { await s.discover().catch(() => {}); s.op.checkPipeline(`event:${a.event_id}`); } }
         s.review();
         if (s.op.status().killed) return say('deferred', 'stopped by the kill switch; kept for when the owner resumes');
-        const done = await within(s.work(), waitMs);
+        // The caller waits for this person's work, not for everyone else's.
+        const all = s.work().then(() => true), mine = async () => { while (unfinished(s, e.prospect)) await new Promise(ok => setTimeout(ok, 50)); };
+        const done = await within(e.prospect ? Promise.race([all, mine()]) : all, waitMs);
         return say(done ? 'handled' : 'deferred', done ? `${e.type} taken in and worked on` : `${e.type} taken in; still working`);
       });
     },

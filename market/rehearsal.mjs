@@ -69,7 +69,7 @@ export async function rehearse({ out, days = 28, scripted = false, live = false,
     for (let i = 0; i < 100; i++) { try { if ((await fetch(`${base()}/healthz`)).ok) return; } catch { /* not yet */ } await wait(100); } throw new Error('the service did not come back');
   }
   const crashed = point => { if (!point || dying) return; restarts.push({ at: now(), point });
-    dying = (async () => { if (live) { execFileSync('sudo', ['-n', 'systemctl', 'kill', '-s', 'KILL', 'tenx-operator']); await wait(500); } else { child.kill('SIGKILL'); await new Promise(ok => child.once('exit', ok)); } await up(); })().finally(() => { dying = null; }); };
+    dying = (async () => { if (live) { process.kill(Number(execFileSync('systemctl', ['show', '-p', 'MainPID', '--value', 'tenx-operator'], { encoding: 'utf8' })), 'SIGKILL'); await wait(500); } else { child.kill('SIGKILL'); await new Promise(ok => child.once('exit', ok)); } await up(); })().finally(() => { dying = null; }); };
   const world = await serve({ market, script, token, crashed });
   let n = 0; const slow = [], answers = {};
   /** One signed call. A call that dies is made again with the same body, as a sender that got no answer does. */
