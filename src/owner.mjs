@@ -1,5 +1,5 @@
 // The owner's command line, for the session the service is running. It uses the same signed front door as Sim Hours.
-//   npm run owner -- status | list | approve <id> | reject <id> <why> | stop | resume
+//   npm run owner -- status | list | approve <id> | reject <id> <why> | price <product> <item> <new price> | stop | resume
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -18,6 +18,7 @@ if (cmd === 'list') {
   const run = openStore(path.join(home, 'desk.db')).kv('current'); if (!run) { console.log('No session is open.'); process.exit(0); }
   for (const a of openStore(path.join(home, 'sessions', run.replace(/[^\w.-]/g, '_'), 'operator.db')).all("SELECT * FROM approvals WHERE state='pending' ORDER BY at")) console.log(`${a.id}\n  ${a.agent} wants to ${a.tool} because ${a.reason}\n  ${a.args}\n`);
 } else if (cmd === 'approve' || cmd === 'reject') { if (!id) throw new Error(`${cmd} needs an id from: npm run owner -- list`); console.log(await event('approval.decided', { approval_id: id, decision: cmd === 'approve' ? 'approved' : 'rejected', note: why.join(' ') })); }
+else if (cmd === 'price') console.log(await event('owner.changed', { product_id: id, item: why[0], to: Number(why[1]) }));
 else if (cmd === 'stop') console.log(await call('stop', { stop_id: `owner-${Date.now()}`, reason: 'owner' }));
 else if (cmd === 'resume') console.log(await event('owner.resume'));
 else console.log(await call('status'));

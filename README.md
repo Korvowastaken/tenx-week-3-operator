@@ -16,7 +16,7 @@ Node 22 or later. `npm install`, then:
 | `npm run evals` | 30 situations, 5 times each, with real models, plus the five interim scenarios with and without their protection. About $0.20. `--k`, `--only`, `--cap`, and `--version <commit>` to test an older version |
 | `npm run view` | builds `var/viewer/viewer.html` from the recorded runs: every customer across the days, what happened, when and why. `-- --live` does the same for the current session |
 | `npm start` | the front door Sim Hours calls (`operator` contract 1), on port 8790 |
-| `npm run owner -- list` | what waits for the owner. Also `status`, `approve <id>`, `reject <id> <why>`, `stop`, `resume` |
+| `npm run owner -- list` | what waits for the owner. Also `status`, `approve <id>`, `reject <id> <why>`, `price <product> <item> <new price>`, `stop`, `resume` |
 
 Two secrets, both read from files outside the repository: `OPENROUTER_KEY_FILE` (named in `.env`) and `OPERATOR_SECRET_FILE` (default `~/.secrets/operator-signing-secret`).
 
@@ -30,6 +30,7 @@ Two secrets, both read from files outside the repository: `OPENROUTER_KEY_FILE` 
 | `src/context.mjs` | what each agent sees, from where, within its token budget |
 | `src/pipeline.mjs` | where each prospect stands and what is due, computed in code |
 | `src/memory.mjs`, `src/store.mjs` | memory in three scopes, and the SQLite file that survives a restart |
+| `src/change.mjs` | puts the owner's change of a price or rule in force at once; an unclear change makes messages with a price wait |
 | `src/frontdoor/` | the signed MCP server, one session per run, and the client for the world's own tools |
 | `market/` | 30 teams, the owner's script, the four-week runner, and an audit that does not trust the policy |
 | `viewer/` | turns a run's trace into a story (`story.mjs`), the page that shows it (`page.html`) and the live server (`server.mjs`) |

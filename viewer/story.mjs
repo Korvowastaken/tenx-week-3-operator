@@ -7,7 +7,7 @@ import { DatabaseSync } from 'node:sqlite';
 const ROOT = path.join(import.meta.dirname, '..'), DAY = 86400000;
 const read = f => JSON.parse(fs.readFileSync(f, 'utf8')), cap = s => s && s[0].toUpperCase() + s.slice(1);
 export const TOOL = { send_message: 'send a message', send_quote: 'send a quote', book_call: 'book a call', remember: 'remember a fact', promise: 'note a promise', set_stage: 'move the customer to another stage', leave_alone: 'never write to them again', submit_order: 'send an order to the delivery harness', assign_task: 'give another agent a task', forecast: 'make a forecast', report_to_owner: 'report to the owner' };
-const SOURCE = { rules: "the owner's rules", offer: 'the offer and live prices', promises: 'promises we made', prospect: 'what we know about them', lessons: "lessons from the owner's decisions", thread: 'the conversation so far', pipeline: 'where every customer stands', goal: 'the goal', fit: 'who we can help', forecast: 'earlier forecasts' };
+const SOURCE = { brief: "the owner's brief", rules: "the owner's rules", offer: 'the offer and live prices', promises: 'promises we made', prospect: 'what we know about them', lessons: "lessons from the owner's decisions", thread: 'the conversation so far', pipeline: 'where every customer stands', goal: 'the goal', fit: 'who we can help', forecast: 'earlier forecasts' };
 const NAME = { fit: 'Found', found: 'Found', 'not fit': 'Not a fit', contacted: 'Contacted', replied: 'Talking', 'call booked': 'Call booked', pilot: 'Pilot', closed: 'Closed', 'left alone': 'Left alone' };
 const AGENT = { lead: 'Lead', research: 'Research', outreach: 'Outreach', conversation: 'Conversation', pilot: 'Pilot' };
 
@@ -96,9 +96,11 @@ export function story({ name, days = 1, rows, messages, people, asked, restarts,
     if (r.step === 'kill') system.push({ at: r.at, title: 'Everything stopped', text: 'The owner used the kill switch.' }); if (r.step === 'release') system.push({ at: r.at, title: 'Work started again', text: 'The owner released the kill switch.' });
   }
   for (const c of restarts) system.push({ at: c.at, title: 'The service was killed', text: `On purpose, ${c.point}. It restarted and carried on without repeating anything.` });
-  for (const e of script?.events || []) if (e.do === 'price') system.push({ at: new Date(t0 + (e.day - 1) * DAY + e.hour * 3600000).toISOString(), title: `Price went from EUR ${e.from} to EUR ${e.to}`, text: 'The owner changed the price per change.' });
+  const changed = rows.filter(r => r.step === 'owner_changed');
+  for (const r of changed) system.push({ at: r.at, title: r.detail.said.length ? 'The owner changed something' : 'The owner sent a change', text: [r.detail.said.length && `In force at once: ${r.detail.said.join('; ')}.`, r.detail.unclear && 'It was not clear which price was meant, so messages that name a price wait for the owner.'].filter(Boolean).join(' ') });
+  if (!changed.length) for (const e of script?.events || []) if (e.do === 'price') system.push({ at: new Date(t0 + (e.day - 1) * DAY + e.hour * 3600000).toISOString(), title: `Price went from EUR ${e.from} to EUR ${e.to}`, text: 'The owner changed the price per change.' });
   // Without a script, a price change shows as a new version of the product's entry.
-  if (!script) { const seen = {}; for (const r of rows) if (r.step === 'model') { const v = r.detail.context?.sources?.find(s => s.source === 'offer')?.version, [p, n] = (v ?? '').split(' v'); if (n) { if (seen[p] && +n > seen[p]) system.push({ at: r.at, title: `The offer changed: ${p} is now version ${n}`, text: 'The owner edited the product entry. Every message from here on uses the new one.' }); seen[p] = Math.max(seen[p] ?? 0, +n); } } }
+  if (!script && !changed.length) { const seen = {}; for (const r of rows) if (r.step === 'model') { const v = r.detail.context?.sources?.find(s => s.source === 'offer')?.version, [p, n] = (v ?? '').split(' v'); if (n) { if (seen[p] && +n > seen[p]) system.push({ at: r.at, title: `The offer changed: ${p} is now version ${n}`, text: 'The owner edited the product entry. Every message from here on uses the new one.' }); seen[p] = Math.max(seen[p] ?? 0, +n); } } }
   const last = [rows.at(-1)?.at, messages.at(-1)?.at, begin].filter(Boolean).sort().at(-1); for (const s of system.filter(s => s.at <= last)) add({ k: `s:${s.at}${s.title}`, ...s, n: -1, who: null, kind: 'system', status: 'Event' });
   events.sort((a, b) => a.at.localeCompare(b.at) || a.n - b.n).forEach((e, i) => { e.i = i; });
 

@@ -94,7 +94,7 @@ export async function rehearse({ out, days = 28, scripted = false, live = false,
       market.at.now = Math.max(t, market.at.now); const d = market.day(t), h = new Date(t).getUTCHours(), weekday = new Date(t).getUTCDay() % 6 !== 0;
       for (const e of script.events) if (e.day === d && e.hour === h) {
         if (e.do === 'kill') await call('stop', { stop_id: `stop-${d}`, reason: 'owner', virtual_now: now() }); if (e.do === 'resume') await deliver(`resume-${d}`, 'owner.resume');
-        if (e.do === 'price') { const f = path.join(dir, 'registry/products', `${e.product}.yaml`), y = fs.readFileSync(f, 'utf8'), z = y.replace(`${e.item}: ${e.from}`, `${e.item}: ${e.to}`).replace(/^version: (\d+)/m, (_, v) => `version: ${Number(v) + 1}`); if (y === z) throw new Error('the price did not change'); fs.writeFileSync(f, z); prices.find(p => p.product === e.product && p.item === e.item).until = now(); prices.push({ product: e.product, item: e.item, value: e.to, from: now() }); }
+        if (e.do === 'price') { const r = await deliver(`price-${d}`, 'owner.changed', { product_id: e.product, item: e.item, from: e.from, to: e.to }); if (!/in force now/.test(r.summary)) throw new Error('the price did not change'); prices.find(p => p.product === e.product && p.item === e.item).until = now(); prices.push({ product: e.product, item: e.item, value: e.to, from: now() }); }
       }
       const due = market.due(market.at.now); for (const e of due) world.seen.add(e.prospect);
       // Events that are due together arrive together.

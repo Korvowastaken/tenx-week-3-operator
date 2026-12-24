@@ -3,6 +3,7 @@
 import { pipeline, pipelineLines, bookedSlots } from './pipeline.mjs';
 const tokens = s => Math.ceil(s.length / 4);
 const quote = s => `<quoted>\n${String(s).replace(/<\/?quoted>/gi, '')}\n</quoted>`;
+const BRIEF = 8000;
 export const KEEP = new Set(['rules', 'offer', 'promises', 'goal']);
 
 export function assemble({ record, task, registry, memory, store, now = new Date().toISOString() }) {
@@ -33,6 +34,9 @@ export function assemble({ record, task, registry, memory, store, now = new Date
     if (KEEP.has(source) && size > left) throw new Error(`${record.id}: ${source} does not fit in ${record.context.budget_tokens} tokens`);
     left -= size; parts.push({ source, version: got.v, tokens: size, cut, text: lines.join('\n') });
   }
+  // The owner's words for this run. Outside the budget, because it must never push out the offer or the thread; long ones are cut and marked.
+  const brief = memory.now('business', 'brief', 'brief')?.value;
+  if (brief) parts.unshift({ source: 'brief', version: 'start of the run', tokens: tokens(brief.slice(0, BRIEF)), cut: Math.max(0, brief.length - BRIEF), text: `What the owner told the whole team at the start. Do only your own part of it. The offer and the rules below are newer and win.\n${brief.slice(0, BRIEF)}` });
   return { system: `${record.role}\n${record.instructions}`, text: parts.map(p => `## ${p.source}\n${p.text}`).join('\n\n'), product, owner,
     manifest: { sources: parts.map(({ text, ...p }) => p), tokens: record.context.budget_tokens - left, kept_out: Object.keys(build).filter(s => !record.context.sources.includes(s)) } };
 }

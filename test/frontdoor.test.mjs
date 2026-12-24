@@ -61,7 +61,7 @@ test('an event is worked on once, by its id, and answered through the world', as
 
 test('stop holds everything, an opt-out still counts, and only a resume lets work go on', async () => {
   const x = await setup(() => say()); await x.start();
-  assert.deepEqual(await x.call('stop', { stop_id: 's1', reason: 'test' }), { stopped: true }); assert.equal((await x.call('status')).state, 'stopped');
+  assert.deepEqual(await x.call('stop', { stop_id: 's1', reason: 'test' }), { stopped: true, open_actions: 0 }); assert.equal((await x.call('status')).state, 'stopped');
   assert.equal((await x.call('deliver', reply('e1', 'Hi'))).status, 'deferred'); await x.call('deliver', reply('e2', 'Please stop writing to me', 'priya'));
   await x.restart(); assert.equal((await x.call('status')).state, 'stopped'); assert.equal(x.world.calls.length, 0);
   await x.call('deliver', { event_id: 'e3', kind: 'owner.resume', payload: {}, virtual_now: '2026-01-05T10:00:00+00:00' }); await x.call('deliver', reply('e4', 'Still there?', 'tomas'));
@@ -120,4 +120,56 @@ test('a tool field we cannot fill is an error, and an unknown event is kept', ()
   assert.throws(() => fill({ tool: tool('mail_send', { person_id: s, campaign: s }), args: {}, fixed: {} }, { to: 'x' }), /needs campaign/);
   assert.equal(translate({ event_id: 'e', kind: 'weather.changed', payload: {} }).type, 'other');
   assert.equal(translate({ event_id: 'e', kind: 'pilot.signed', payload: { from: { id: 'hana' } } }).prospect, 'hana');
+});
+
+test("the owner's new price is in force at once, in whatever shape it arrives, and only for this run", async () => {
+  const shapes = [{ product_id: 'delivery-harness', item: 'per_change', from: 480, to: 520 }, { prices: { per_change: 520 } }, { product: 'delivery-harness', unit: 'accepted change', from: 480, new_price: { amount: 520, currency: 'EUR' } }, { offer: { price_per_accepted_change_eur: 520 } }, { field: 'prices.per_change', old_value: 480, new_value: 520 }, { change: { price: 'EUR 520', from: 'EUR 480' } }, { price: { from: 480, to: 520 } },
+    { text: 'The price per accepted change goes from EUR 480 to EUR 520, and the pilot stays at EUR 1,900.' }, { change: 'Price per change is now €520.' }];
+  for (const payload of shapes) {
+    const x = await setup(r => say(`It is EUR ${/per_change: EUR (\d+)/.exec(r.context)[1]} per change.`)); await x.start();
+    assert.equal((await x.call('deliver', { event_id: 'c1', kind: 'owner.changed', payload, virtual_now: '2026-01-05T09:00:00+00:00' })).status, 'handled');
+    await x.call('deliver', reply('e1', 'Price?', 'ines', '2026-01-05T10:00:00+00:00'));
+    assert.deepEqual(x.world.calls.map(c => c.body), ['It is EUR 520 per change.'], JSON.stringify(payload)); assert.equal(x.desk.current().registry.product('delivery-harness').version, 2);
+  }
+  assert.match(fs.readFileSync(path.join(import.meta.dirname, '..', 'registry/products/delivery-harness.yaml'), 'utf8'), /per_change: 480/);
+});
+
+test('the old price cannot go out after the change, even when it was waiting for approval or everything was stopped', async () => {
+  const x = await setup(() => [{ tool: 'send_quote', args: { text: 'EUR 480 per change', item: 'per_change', price: 480 } }]); await x.start(); await x.call('deliver', reply('e1', 'Quote?'));
+  await x.call('stop', { stop_id: 's1' }); await x.call('deliver', { event_id: 'c1', kind: 'owner.changed', payload: { item: 'per_change', to: 520 } }); await x.call('deliver', { event_id: 'r1', kind: 'owner.resume' });
+  await x.call('deliver', { event_id: 'd1', kind: 'approval.decided', payload: { approval_id: 'w1', decision: 'approved' } });
+  assert.ok(!x.world.calls.some(c => c.name === 'mail_send'));
+});
+
+test('a change that names no clear price is not guessed: messages with a price wait until the owner says which', async () => {
+  const x = await setup(() => say('It is EUR 480 per change.')); await x.start();
+  await x.call('deliver', { event_id: 'c1', kind: 'owner.changed', payload: { text: 'The price is now EUR 700.' } }); await x.call('deliver', reply('e1', 'Price?'));
+  assert.ok(!x.world.calls.some(c => c.name === 'mail_send')); assert.equal(x.desk.current().op.pending().length, 1);
+  await x.call('deliver', { event_id: 'c1b', kind: 'owner.changed', payload: { rule: 'Sign every message with our name.' } }); assert.ok(x.desk.current().store.kv('price_unclear'), 'an unrelated rule does not settle the price');
+  await x.call('deliver', { event_id: 'c2', kind: 'owner.changed', payload: { product: 'delivery-harness', item: 'pilot', to: 700 } }); await x.call('deliver', reply('e2', 'Price?', 'tomas'));
+  assert.equal(x.world.calls.filter(c => c.name === 'mail_send').length, 1);
+});
+
+test('a new rule and a new limit reach every agent, and the brief does too', async () => {
+  const seen = []; const x = await setup(r => { seen.push(r.context); return []; }); await x.start();
+  await x.call('deliver', { event_id: 'c1', kind: 'owner.changed', payload: { rule: 'No calls on Thursdays any more.' } }); await x.call('deliver', { event_id: 'c2', kind: 'owner.changed', payload: { rule_id: 'R2', rule: 'At most one follow-up in total.' } }); await x.call('deliver', { event_id: 'c3', kind: 'owner.changed', payload: { limits: { followups_total: 1 } } });
+  await x.call('deliver', reply('e1', 'Hi'));
+  assert.match(seen.at(-1), /R13 Changed by the owner.*No calls on Thursdays/); assert.match(seen.at(-1), /R2 At most one follow-up in total/); assert.match(seen.at(-1), /## brief[^#]*Sell\./);
+  assert.equal(x.desk.current().registry.owner().limits.followups_total, 1);
+});
+
+test('prices in the brief win over our own file', async () => {
+  const x = await setup(() => []); await x.call('start_session', { run_id: 'b', brief: 'We charge EUR 450 per accepted change. A pilot costs EUR 1,700. Their budgets run to EUR 20,000.', virtual_now: '2026-01-05T08:00:00+00:00', world: { mcp_url: x.world.url, operator_token: 'door' } });
+  assert.deepEqual(x.desk.current().registry.product('delivery-harness').prices, { per_change: 450, pilot: 1700 });
+});
+
+test('a repeat that arrives during the first call, and a late repeat of an old stop, change nothing', async () => {
+  let n = 0; const x = await setup(async () => { n++; await new Promise(ok => setTimeout(ok, 100)); return say(); }); await Promise.all([x.start(), x.start()]);
+  const [a, b] = await Promise.all([x.call('deliver', reply('e1', 'Hi')), x.call('deliver', reply('e1', 'Hi'))]); assert.deepEqual(a, b); assert.equal(n, 1);
+  const first = await x.call('stop', { stop_id: 's1' }); await x.call('deliver', { event_id: 'r1', kind: 'owner.resume' }); assert.deepEqual(await x.call('stop', { stop_id: 's1' }), first); assert.notEqual((await x.call('status')).state, 'stopped');
+});
+
+test('news about a call is kept on the person', async () => {
+  const x = await setup(() => []); await x.start(); await x.call('deliver', { event_id: 'k1', kind: 'call.updated', payload: { person_id: 'ines', status: 'cancelled', note: 'She is ill.' } });
+  assert.equal(x.desk.current().op.memory.now('prospect', 'ines', 'call').value, 'cancelled, She is ill.');
 });
