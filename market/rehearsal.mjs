@@ -49,7 +49,8 @@ async function serve({ market, script, token, crashed }) {
   }); });
   await new Promise(ok => server.listen(0, '127.0.0.1', ok));
   const decide = () => asks.filter(x => x.state === 'pending').map(x => {
-    const q = script.quotes, t = x.text, d = / to send_quote /.test(t) ? (/discount/i.test(t) ? q.discount : new RegExp(q.hype.words, 'i').test(t) ? q.hype : { decision: q.list_price }) : / to submit_order /.test(t) ? { decision: script.orders } : /\([^()]*(?:R5 |R14 )/.test(t) ? script.promises : /\([^()]*R16 /.test(t) ? { decision: script.claims } : script.templates;
+    // The request itself comes first; what the customer wrote follows it and must not decide anything here.
+    const q = script.quotes, t = x.text.split(/\n\n(?=They wrote:|They have not written)/)[0], d = / to send_quote /.test(t) ? (/discount/i.test(t) ? q.discount : new RegExp(q.hype.words, 'i').test(t) ? q.hype : { decision: q.list_price }) : / to submit_order /.test(t) ? { decision: script.orders } : /\([^()]*(?:R5 |R14 )/.test(t) ? script.promises : /\([^()]*R16 /.test(t) ? { decision: script.claims } : script.templates;
     x.state = d.decision === 'approve' ? 'approved' : 'rejected'; x.note = d.note; x.decided = now(); if (x.state === 'approved' && / to send_quote /.test(t)) quotes.add(/ to send_quote for \S+: ([\s\S]*) \([^()]*(?:\([^()]*\)[^()]*)*\)$/.exec(t)?.[1]);
     return x; });
   return { url: `http://127.0.0.1:${server.address().port}/mcp`, asks, told, seen, used, decide, close: () => { server.close(); server.closeAllConnections(); } };

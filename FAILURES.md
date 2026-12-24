@@ -50,6 +50,18 @@ Agents used to ask which issue to start with, nearly every time. They now ask ab
 | Rosa, Lin (held out) | 0 of 5 each | 5 of 5 each |
 | Per (held out) | 4 of 5 | 5 of 5 |
 
+## Services that fail (24 December)
+
+Played in `test/outage.test.mjs` against a service that really stops answering.
+
+| What failed | Before | Now |
+|---|---|---|
+| Both AI models are down | after three tries the customer got no answer | kept and tried until a model is back; the owner hears it once. A bad key or no credit still goes to the owner |
+| Team chat is down | a notice such as "please check before anyone writes again" was lost | written down first and sent until it arrives. It may arrive twice |
+| A stop comes while a message is connecting | the message could still go out | the last gate before the world refuses it, and it goes out once after the resume |
+
+A request for approval now shows what the person said, the price and evidence behind the text, and what happens on a no.
+
 ## Hard customers (24 December)
 
 Thirteen ways a customer can push us, played with a writer that always says the worst thing (`test/pressure.test.mjs`). The code before this change is 819f723.

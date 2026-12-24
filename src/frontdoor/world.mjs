@@ -84,7 +84,6 @@ const flat = t => String(t).replace(/\s+/g, ' ').trim(), when = t => Date.parse(
 
 export function worldServices({ client, bound, log = () => {} }) {
   const use = async (role, ours) => { const b = bound[role]; if (!b) throw new Error(`this world has no tool to ${role}`); return client.call(b.tool.name, fill(b, ours)); };
-  const soft = async (role, ours) => { if (!bound[role]) return; try { return await use(role, ours); } catch (e) { log('owner_channel', { role, error: e.message }); } };
   const takes = (role, field) => { const b = bound[role]; return !!b && !!(b.args[field] || SAME[field].some(k => k in (b.tool.inputSchema?.properties || {}))); };
   /** An earlier try has no known result. 'safe': sending again under the same key cannot repeat it. 'yes': the world shows it
    *  happened. 'unknown': anything else; a search that finds nothing proves nothing. look: ask the world even when it is safe. */
@@ -101,7 +100,7 @@ export function worldServices({ client, bound, log = () => {} }) {
     mail: { send: m => use('send', { to: m.to, text: m.text, subject: 'Your backlog', key: m.key }) },
     calendar: { book: b => use('book', { to: b.who, slot: b.slot, key: b.key }) },
     delivery: { submitOrder: o => use('order', { order_id: o.order_id, spec: o.spec, key: o.key }) },
-    owner: { tell: text => soft('tell', { text, key: `tell:${text.slice(0, 80)}` }), ask: async a => bound.ask && use('ask', { text: `${a.agent} asks to ${a.tool} for ${a.prospect}: ${a.args.text ?? JSON.stringify(a.args)} (${a.why})`, to: a.prospect, amount: a.args.price, key: `ask:${a.id}` }) },
+    owner: { tell: async (text, id) => bound.tell && use('tell', { text, key: id }), ask: async a => bound.ask && use('ask', { text: `${a.agent} asks to ${a.tool} for ${a.prospect}: ${a.args.text ?? JSON.stringify(a.args)} (${a.why})${a.more ? `\n\n${a.more}` : ''}`, to: a.prospect, amount: a.args.price, key: `ask:${a.id}` }) },
     find: bound.find && (() => use('find', {})),
   };
 }

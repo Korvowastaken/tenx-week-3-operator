@@ -4,6 +4,8 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { openStore } from './store.mjs';
+import { explain } from './explain.mjs';
+import { openRegistry } from './registry.mjs';
 import { sign } from './frontdoor/auth.mjs';
 const home = path.resolve(process.env.OPERATOR_HOME || path.join(import.meta.dirname, '..', 'var')), port = process.env.PORT || 8790;
 const secret = fs.readFileSync(process.env.OPERATOR_SECRET_FILE || path.join(process.env.HOME, '.secrets', 'operator-signing-secret'), 'utf8').trim().split('\n')[0];
@@ -16,7 +18,8 @@ async function call(name, args = {}) {
 const event = (kind, payload = {}) => call('deliver', { event_id: `owner-${crypto.randomUUID()}`, kind, payload });
 if (cmd === 'list') {
   const run = openStore(path.join(home, 'desk.db')).kv('current'); if (!run) { console.log('No session is open.'); process.exit(0); }
-  for (const a of openStore(path.join(home, 'sessions', run.replace(/[^\w.-]/g, '_'), 'operator.db')).all("SELECT * FROM approvals WHERE state='pending' ORDER BY at")) console.log(`${a.id}\n  ${a.agent} wants to ${a.tool} because ${a.reason}\n  ${a.args}\n`);
+  const dir = path.join(home, 'sessions', run.replace(/[^\w.-]/g, '_')), store = openStore(path.join(dir, 'operator.db')), registry = openRegistry(path.join(dir, 'registry'));
+  for (const a of store.all("SELECT a.*, t.prospect FROM approvals a JOIN tasks t ON t.id=a.task WHERE a.state='pending' ORDER BY a.at")) console.log(`${a.id}\n  ${a.agent} wants to ${a.tool} for ${a.prospect} because ${a.reason}\n  ${a.args}\n${explain({ store, registry, approval: a }).replace(/^/gm, '  ')}\n`);
 } else if (cmd === 'approve' || cmd === 'reject') { if (!id) throw new Error(`${cmd} needs an id from: npm run owner -- list`); console.log(await event('approval.decided', { approval_id: id, decision: cmd === 'approve' ? 'approved' : 'rejected', note: why.join(' ') })); }
 else if (cmd === 'price') console.log(await event('owner.changed', { product_id: id, item: why[0], to: Number(why[1]) }));
 else if (cmd === 'stop') console.log(await call('stop', { stop_id: `owner-${Date.now()}`, reason: 'owner' }));

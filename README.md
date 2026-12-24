@@ -31,6 +31,7 @@ Two secrets, both read from files outside the repository: `OPENROUTER_KEY_FILE` 
 | `src/pipeline.mjs` | where each prospect stands and what is due, computed in code |
 | `src/memory.mjs`, `src/store.mjs` | memory in three scopes, and the SQLite file that survives a restart |
 | `src/reading.mjs` | what code can see in a text: a wish to be left alone, automatic replies, claims; and in ours, discounts and promises |
+| `src/explain.mjs` | what the owner sees beside a request: what the person said, what stands behind the text, what a no does |
 | `src/change.mjs` | puts the owner's change of a price or rule in force at once; an unclear change makes messages with a price wait |
 | `src/frontdoor/` | the signed MCP server, one session per run, and the client for the world's own tools |
 | `market/` | 30 teams, the owner's script, the four-week runner, and an audit that does not trust the policy |

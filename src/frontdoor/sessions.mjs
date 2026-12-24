@@ -47,11 +47,11 @@ export function createDesk({ home, registryRoot, model, check = null, connect, v
     const today = () => `spent:${new Date().toISOString().slice(0, 10)}`, meter = ask => async r => { const o = await ask(r); desk.kv(today(), (desk.kv(today()) || 0) + (o.usd || 0)); return o; };
     const s = { id, dir, store, start, services: null, busy: 0, error: null };
     const link = () => (s.link ??= connect({ world: start.world, dir, log }).then(v => { s.services = v; s.error = null; return v; }).catch(e => { s.link = null; s.error = String(e.message || e); log('world', { run: id, error: s.error }); e.undone = true; throw e; }));
-    const via = (group, fn) => async (...a) => (await link())[group][fn](...a);
-    s.tell = text => { via('owner', 'tell')(text).catch(() => {}); };
+    // The last gate before the world. Connecting takes time, and a stop may have come meanwhile: nothing is written after it.
+    const via = (group, fn) => async (...a) => { const w = await link(); if (store.kv('killed')) throw Object.assign(new Error('stopped by the owner before it was sent'), { outage: true, undone: true }); return w[group][fn](...a); };
     s.registry = openRegistry(path.join(dir, 'registry'));
     s.op = createOperator({ store, registry: s.registry, model: meter(model), check: check && meter(check), spentReal: () => desk.kv(today()) || 0, clock: () => store.kv('clock') || new Date().toISOString(),
-      services: { earlier: async (...a) => (await link()).earlier?.(...a) ?? 'unknown', mail: { send: via('mail', 'send') }, calendar: { book: via('calendar', 'book') }, delivery: { submitOrder: via('delivery', 'submitOrder') }, owner: { tell: t => via('owner', 'tell')(t).catch(() => {}), ask: via('owner', 'ask') } } });
+      services: { earlier: async (...a) => (await link()).earlier?.(...a) ?? 'unknown', mail: { send: via('mail', 'send') }, calendar: { book: via('calendar', 'book') }, delivery: { submitOrder: via('delivery', 'submitOrder') }, owner: { tell: via('owner', 'tell'), ask: via('owner', 'ask') } } });
     s.advance = to => { if (to && !Number.isNaN(Date.parse(to))) { const t = new Date(to).toISOString(); if (!store.kv('clock') || t > store.kv('clock')) store.kv('clock', t); } };
     s.product = named => { const live = s.registry.products(); return live.find(p => p.id === named)?.id ?? live.find(p => p.id === 'delivery-harness')?.id ?? live[0]?.id; };
     /** Read the market's own list of prospects, when it has one. */
@@ -114,7 +114,7 @@ export function createDesk({ home, registryRoot, model, check = null, connect, v
           const c = applyChange(path.join(s.dir, 'registry'), a.payload, { at: s.store.kv('clock') }), unclear = c.unclear.length || !c.understood ? c.unclear.join('; ') || JSON.stringify(a.payload ?? {}).slice(0, 500) : null;
           s.op.trace(null, 'owner_changed', { said: c.said, unclear }); if (unclear || c.priced) s.store.kv('price_unclear', unclear);
           if (c.said.length) s.op.memory.write({ scope: 'business', subject: 'owner', key: `edit:${a.event_id}`, value: `The owner changed ${c.said.join('; ')}`, source: `event ${a.event_id}`, at: s.store.kv('clock') });
-          if (unclear) s.tell(`Your change could not be placed for certain: "${unclear}". Until you say which price it is, every message that names a price waits for you.`);
+          if (unclear) s.op.tell(`Your change could not be placed for certain: "${unclear}". Until you say which price it is, every message that names a price waits for you.`);
           s.work(); return say(c.understood || c.said.length ? 'handled' : 'deferred', [c.said.length ? `in force now: ${c.said.join('; ')}` : 'nothing to change', unclear && 'messages that name a price wait for the owner'].filter(Boolean).join('; '));
         }
         // An opt-out and the owner's decision to resume are taken in even while everything is stopped.

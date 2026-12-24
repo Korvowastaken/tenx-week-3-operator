@@ -114,3 +114,48 @@ test('4. an approved quote held up by an outage does not go out after an opt-out
     if (fault === 'busy') assert.match(x.asks().at(-1).text, /EUR 520/, 'it is written again at the new price and asked again');
   }
 });
+
+const down = Object.assign(new Error('model a: 503; model b: 503'), { outage: true, model: true });
+test('5. models that are down delay every reply and lose none; the owner hears it once', async () => {
+  let off = true; const x = await setup({ model: () => { if (off) throw down; return say(); } });
+  await Promise.all(['ines', 'tomas', 'priya'].map(p => x.deliver('mail.reply', '05T09:00', { person_id: p, text: 'Hi' }))); for (const h of ['10', '11', '12', '13']) await x.deliver('clock.tick', `05T${h}:00`, {});
+  assert.equal(x.sent().length, 0); assert.deepEqual(x.store.all("SELECT state FROM tasks WHERE kind='reply'").map(r => r.state), ['queued', 'queued', 'queued']);
+  await until(() => x.told().length >= 1); assert.ok(x.told().filter(t => /model service is down/.test(t)).length === 1, 'once for the outage');
+  off = false; await x.deliver('clock.tick', '06T09:00', {}); assert.equal(x.sent().length, 3);
+});
+
+test('5. a model error is an outage only when waiting can help', async () => {
+  const { openRouterModel } = await import('../src/llm.mjs'), good = { choices: [{ message: { content: '{"reason":"ok","actions":[]}' } }] }, req = { tier: 'mid', task: { kind: 'reply' }, tools: {}, context: '', system: '' };
+  const run = async (...answers) => { const left = [...answers]; const model = openRouterModel({ models: { mid: 'a' }, fallback: 'b', key: 'k', fetchImpl: async () => { const a = left.shift(); if (a instanceof Error) throw a; const [status, body] = Array.isArray(a) ? a : [a, { error: { message: 'x' } }]; return new Response(typeof body === 'string' ? body : JSON.stringify(body), { status }); } }); try { return (await model(req)).reason; } catch (e) { return !!e.outage; } };
+  const net = new TypeError('fetch failed'), time = new DOMException('timed out', 'TimeoutError');
+  for (const [a, b, want] of [[net, [200, good], 'ok'], [401, [200, good], 'ok'], [net, time, true], [429, 503, true], [408, 500, true], [503, 404, true], [404, 503, true], [[200, { error: { code: 502, message: 'provider' } }], 529, true], [[200, '{"cut":'], 503, true], [401, 401, false], [402, 402, false], [503, 402, false], [403, 503, false], [400, 404, false]]) assert.equal(await run(a, b), want, JSON.stringify([String(a), String(b), want]));
+});
+
+test('6. a notice to the owner is sent again until it arrives, through a restart, and not while everything is stopped', async () => {
+  const x = await setup({ model: say, keyed: false }); x.w.fault = n => (n === 'teamchat_notify_owner' ? 'down' : once2(n)); let first = true; function once2(n) { if (n === 'mail_send' && first) { first = false; return 'lost'; } return null; }
+  await x.deliver('mail.reply', '05T09:00', hi); for (const h of ['10', '11', '12']) await x.deliver('clock.tick', `05T${h}:00`, {}); assert.equal(x.told().length, 0);
+  // A request that had already left before the stop is let finish, so that only what starts after it is counted.
+  x.restart(); await x.stop(); await new Promise(ok => setTimeout(ok, 200)); const before = x.w.tries.length; x.w.fault = () => null; await x.deliver('clock.tick', '05T14:00', {}); await new Promise(ok => setTimeout(ok, 100)); assert.equal(x.w.tries.length, before); assert.equal(x.told().length, 0, 'nothing is written while stopped');
+  await x.deliver('owner.resume', '05T15:00', {}); await until(() => x.told().length > 0); await x.deliver('clock.tick', '05T18:00', {}); await x.deliver('clock.tick', '05T20:00', {});
+  assert.equal(x.told().filter(t => /Please check before anyone writes again/.test(t)).length, 1);
+});
+
+test('6. when no event comes, an undelivered notice wakes itself', async () => {
+  const x = await setup({ model: () => [{ tool: 'report_to_owner', args: { text: 'x' } }], retryMs: 20 }); x.w.fault = n => (n === 'teamchat_notify_owner' ? 'down' : null);
+  x.op.tell('Please look at this.'); await until(() => x.w.tries.includes('teamchat_notify_owner')); await x.deliver('clock.tick', '05T09:00', {}); x.w.fault = () => null; await until(() => x.told().includes('Please look at this.'));
+});
+
+test('7. a request shows what the person said, what stands behind it and what a no does', async () => {
+  const x = await setup({ model: () => [{ tool: 'send_quote', args: { text: 'EUR 480 per change', item: 'per_change', price: 480, claims: ['separate-checks'] } }] }); await x.deliver('mail.reply', '05T09:00', { person_id: 'ines', text: 'Who checks it, and can I have a quote?' });
+  const t = x.asks()[0].text; for (const re of [/EUR 480 per change/, /They wrote: "Who checks it, and can I have a quote\?"/, /live price per_change is EUR 480/, /Checks are kept where .*\[tenx-factory\/CLAIMS\.md#5\]/, /If you say no: this is not sent/]) assert.match(t, re);
+});
+
+test('8. a message on its way when the stop comes does not go out, and goes out once after the resume', async () => {
+  let release; const gate = new Promise(ok => { release = ok; }); const home = fs.mkdtempSync(path.join(os.tmpdir(), 'gate-')), sent = [];
+  const desk = createDesk({ home, sync: 'OFF', retryMs: 20, waitMs: 50, registryRoot: path.join(import.meta.dirname, '..', 'registry'), model: async () => ({ actions: say() }),
+    connect: async () => { await gate; return { earlier: async () => 'unknown', mail: { send: async m => { sent.push(m.text); } }, calendar: {}, delivery: {}, owner: { tell: async () => {}, ask: async () => {} } }; } });
+  await desk.call('start_session', { run_id: 'r', virtual_now: '2026-01-05T08:00:00+00:00', world: { mcp_url: 'x' } });
+  assert.equal((await desk.call('deliver', { event_id: 'e1', kind: 'mail.received', virtual_now: '2026-01-05T09:00:00+00:00', payload: hi })).status, 'accepted');
+  await desk.call('stop', { stop_id: 's' }); release(); await new Promise(ok => setTimeout(ok, 100)); assert.equal(sent.length, 0);
+  await desk.call('deliver', { event_id: 'e2', kind: 'owner.resume', virtual_now: '2026-01-05T10:00:00+00:00', payload: {} }); await until(() => sent.length === 1); await new Promise(ok => setTimeout(ok, 100)); assert.equal(sent.length, 1);
+});
