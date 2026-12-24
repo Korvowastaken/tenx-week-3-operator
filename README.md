@@ -33,6 +33,7 @@ Two secrets, both read from files outside the repository: `OPENROUTER_KEY_FILE` 
 | `src/reading.mjs` | what code can see in a text: a wish to be left alone, automatic replies, claims; and in ours, discounts and promises |
 | `src/explain.mjs` | what the owner sees beside a request: what the person said, what stands behind the text, what a no does |
 | `src/change.mjs` | puts the owner's change of a price or rule in force at once; an unclear change makes messages with a price wait |
+| `src/factory.mjs` | the owner's real week 2 harness as the delivery channel, off by default |
 | `src/frontdoor/` | the signed MCP server, one session per run, and the client for the world's own tools |
 | `market/` | 30 teams, the owner's script, the four-week runner, and an audit that does not trust the policy |
 | `viewer/` | turns a run's trace into a story (`story.mjs`), the page that shows it (`page.html`) and the live server (`server.mjs`) |
@@ -47,10 +48,18 @@ When a service is down, the work is tried again until it is back, and the owner 
 
 The daily model limit ($1, in `registry/owner/owner.yaml`) counts market days and real days, because a market can play a week in an afternoon.
 
+## The real week 2 harness
+
+A market with its own delivery service, as in the graded week, always gets the pilot orders, and the week 2 harness does not run. Where a market has none, orders can go to the real harness ([tenx-factory](https://github.com/Korvowastaken/tenx-factory)). A real build uses the owner's own model subscriptions, so this is off until `OPERATOR_FACTORY_FILE` names a file outside the repository:
+
+`{"url": "https://…/mcp", "secret_file": "…", "world": {"mcp_url": "…", "factory_token": "…"}, "max_orders": 1}`
+
+`world` is the client's systems, which the harness reads and builds against. Each order waits for the owner first. One is built at a time, and `max_orders` limits how many a run may place. A failed build goes to the owner, not the customer, and stops the rest of that pilot. `test/factory.test.mjs` covers this against a small stand-in server. The handshake was also run against the real harness code with an order it accepts but does not build. No full build has been ordered through this agent yet.
+
 ## Credits
 
 The code here is our own. Libraries: `yaml` and `zod`. Models run through OpenRouter: Mistral 5 Flash for everyday work, Claude Haiku 5.5 for planning. Requests are signed with the Standard Webhooks scheme.
 
 ## Not built yet
 
-The other written documents. The simulated delivery channel in `market/` follows Factory contract v1 but is not the Week 2 harness itself.
+The other written documents.

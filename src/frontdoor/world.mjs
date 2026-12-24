@@ -96,7 +96,7 @@ export function worldServices({ client, bound, log = () => {} }) {
     return holds({ found: await client.call(bound[check].tool.name, args) }, to, same) ? 'yes' : 'unknown';
   }
   return {
-    earlier,
+    earlier, takesOrders: !!bound.order,
     mail: { send: m => use('send', { to: m.to, text: m.text, subject: 'Your backlog', key: m.key }) },
     calendar: { book: b => use('book', { to: b.who, slot: b.slot, key: b.key }) },
     delivery: { submitOrder: o => use('order', { order_id: o.order_id, spec: o.spec, key: o.key }) },

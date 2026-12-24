@@ -4,6 +4,7 @@ import path from 'node:path';
 import { startServer } from './frontdoor/server.mjs';
 import { createDesk } from './frontdoor/sessions.mjs';
 import { worldClient, bind, worldServices } from './frontdoor/world.mjs';
+import { factoryClient } from './factory.mjs';
 import { openRouterModel, modelConfig } from './llm.mjs';
 
 const ROOT = path.join(import.meta.dirname, '..');
@@ -25,7 +26,10 @@ async function connect({ world, dir }) {
 }
 // The scripted model is for rehearsals that cost nothing.
 const model = process.env.OPERATOR_MODEL === 'scripted' ? (await import('../market/scripted.mjs')).scripted : openRouterModel(modelConfig());
-const desk = createDesk({ check: process.env.OPERATOR_MODEL === 'scripted' ? null : model, home, registryRoot: path.join(ROOT, 'registry'), model, sync: process.env.OPERATOR_SYNC || 'FULL', connect, log });
+// The owner's real delivery harness: off unless OPERATOR_FACTORY_FILE names a file { url, secret_file, world, max_orders }.
+const ownHarness = file => { if (!file) return null; const f = JSON.parse(fs.readFileSync(file, 'utf8')); return { client: factoryClient({ url: f.url, secret: fs.readFileSync(f.secret_file, 'utf8').split('\n')[0].trim() }), world: f.world, maxOrders: f.max_orders ?? 1 }; };
+const factory = ownHarness(process.env.OPERATOR_FACTORY_FILE);
+const desk = createDesk({ factory, check: process.env.OPERATOR_MODEL === 'scripted' ? null : model, home, registryRoot: path.join(ROOT, 'registry'), model, sync: process.env.OPERATOR_SYNC || 'FULL', connect, log });
 const server = await startServer({ desk, secrets, port: Number(process.env.PORT ?? 8790), log });
-log('started', { port: server.address().port, pid: process.pid });
+log('started', { port: server.address().port, own_harness: !!factory, pid: process.pid });
 for (const s of ['SIGTERM', 'SIGINT']) process.on(s, () => { server.close(); setTimeout(() => process.exit(0), 200); });

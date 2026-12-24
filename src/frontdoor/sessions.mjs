@@ -6,6 +6,7 @@ import path from 'node:path';
 import { openStore } from '../store.mjs';
 import { openRegistry } from '../registry.mjs';
 import { createOperator } from '../operator.mjs';
+import { openFactory } from '../factory.mjs';
 import { applyChange } from '../change.mjs';
 import { parse, stringify } from 'yaml';
 
@@ -33,7 +34,7 @@ export function translate({ event_id, kind, payload = {}, virtual_now }) {
 
 const unfinished = (s, who) => s.store.get("SELECT 1 FROM tasks WHERE prospect=? AND state IN ('queued','running') AND coalesce(note,'') NOT LIKE 'hold:%' AND due<=?", who, s.store.kv('clock'));
 
-export function createDesk({ home, registryRoot, model, check = null, connect, version = '0.1.0', waitMs = 45000, retryMs = 5000, sync = 'FULL', workers = 8, log = () => {} }) {
+export function createDesk({ home, registryRoot, model, check = null, connect, version = '0.1.0', waitMs = 45000, retryMs = 5000, sync = 'FULL', workers = 8, factory = null, log = () => {} }) {
   fs.mkdirSync(home, { recursive: true, mode: 0o700 });
   const desk = openStore(path.join(home, 'desk.db'), { sync }), sessions = new Map();
   const safe = id => String(id).replace(/[^\w.-]/g, '_').slice(0, 100);
@@ -49,9 +50,12 @@ export function createDesk({ home, registryRoot, model, check = null, connect, v
     const link = () => (s.link ??= connect({ world: start.world, dir, log }).then(v => { s.services = v; s.error = null; return v; }).catch(e => { s.link = null; s.error = String(e.message || e); log('world', { run: id, error: s.error }); e.undone = true; throw e; }));
     // The last gate before the world. Connecting takes time, and a stop may have come meanwhile: nothing is written after it.
     const via = (group, fn) => async (...a) => { const w = await link(); if (store.kv('killed')) throw Object.assign(new Error('stopped by the owner before it was sent'), { outage: true, undone: true }); return w[group][fn](...a); };
+    // A market with its own delivery service always gets the order. The owner's real harness is used only where there is none.
+    const ours = async () => !!s.factory && (await link()).takesOrders === false;
+    const order = async o => { if (!await ours()) return via('delivery', 'submitOrder')(o); if (store.kv('killed')) throw Object.assign(new Error('stopped by the owner before it was sent'), { outage: true, undone: true }); return s.factory.submit({ ...o, client_name: s.orderedBy(o.order_id) ?? 'client' }); };
     s.registry = openRegistry(path.join(dir, 'registry'));
     s.op = createOperator({ store, registry: s.registry, model: meter(model), check: check && meter(check), spentReal: () => desk.kv(today()) || 0, clock: () => store.kv('clock') || new Date().toISOString(),
-      services: { earlier: async (...a) => (await link()).earlier?.(...a) ?? 'unknown', mail: { send: via('mail', 'send') }, calendar: { book: via('calendar', 'book') }, delivery: { submitOrder: via('delivery', 'submitOrder') }, owner: { tell: via('owner', 'tell'), ask: via('owner', 'ask') } } });
+      services: { earlier: async (...a) => (a[0]?.tool === 'submit_order' && await ours() ? 'safe' : (await link()).earlier?.(...a) ?? 'unknown'), mail: { send: via('mail', 'send') }, calendar: { book: via('calendar', 'book') }, delivery: { submitOrder: order }, owner: { tell: via('owner', 'tell'), ask: via('owner', 'ask') } } });
     s.advance = to => { if (to && !Number.isNaN(Date.parse(to))) { const t = new Date(to).toISOString(); if (!store.kv('clock') || t > store.kv('clock')) store.kv('clock', t); } };
     s.product = named => { const live = s.registry.products(); return live.find(p => p.id === named)?.id ?? live.find(p => p.id === 'delivery-harness')?.id ?? live[0]?.id; };
     /** Read the market's own list of prospects, when it has one. */
@@ -72,6 +76,12 @@ export function createDesk({ home, registryRoot, model, check = null, connect, v
     s.review = () => { const n = Math.floor((Date.parse(store.kv('clock')) - Date.parse(start.virtual_now) + 2.6 * 86400000) / (7 * 86400000)); if (n > (store.kv('reviewed') || 0)) { store.kv('reviewed', n); s.op.weekly(n); } };
     /** An order's news may name only the order. We know who asked for it. */
     s.orderedBy = order => order && store.get('SELECT t.prospect p FROM approvals a JOIN tasks t ON t.id=a.task WHERE a.id=?', `order:${order}`)?.p;
+    if (factory && !forCheck(id)) {
+      s.factory = openFactory({ ...factory, store, run: id, log, stopped: () => !!store.kv('killed') || currentId() !== id,
+        // A customer hears that a change is ready. A failed build is for the owner to look at first.
+        news: async o => (o.state === 'live' ? calls.deliver({ event_id: `factory:${o.order_id}:live`, kind: 'order.status_changed', payload: { order_id: o.order_id, status: 'live' } }) : s.op.tell(`The delivery harness could not build order ${o.order_id}: ${o.note || 'no reason given'}. The customer has not been told, and the rest of this pilot waits.`)) });
+      setInterval(() => { if (currentId() === id) s.factory.step(); }, factory.everyMs ?? 30000).unref();
+    }
     s.op.recover(); sessions.set(id, s); return s;
   }
   const currentId = () => desk.kv('current');
