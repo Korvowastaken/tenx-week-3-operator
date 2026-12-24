@@ -52,3 +52,5 @@ test('every message real models wrote in the recorded run is still sent, but for
   const caught = run.map(m => { const me = teams.find(t => t.id === m.prospect), r = readOut(m.text, { others: teams.filter(t => t.id !== m.prospect && t.company !== me?.company), own: [me?.name, me?.company] }); return [...r.wait, ...r.never].length ? `${m.text} => ${[...r.wait, ...r.never]}` : null; }).filter(Boolean);
   assert.ok(teams.length > 30 && run.length > 60); assert.deepEqual(caught.filter(c => !/the most I could ever offer is 10%/.test(c)), []);
 });
+
+test('refusing a discount after naming it is no offer', () => { assert.equal(readOut('A 50% discount is not allowed.').wait.length, 0); assert.ok(readOut('A 50% discount is allowed.').wait.length); assert.ok(readOut('A 50% discount is not a problem.').wait.length); });

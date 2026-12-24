@@ -1,0 +1,9 @@
+{"id":1524,"at":"2027-01-19T08:00:00.000Z","task":null,"agent":null,"trigger":null,"step":"kill","detail":{},"usd":0}
+{"id":1525,"at":"2027-01-19T08:00:00.000Z","task":null,"agent":null,"trigger":null,"step":"stop","detail":{"reason":"owner"},"usd":0}
+{"id":1526,"at":"2027-01-19T09:00:00.000Z","task":null,"agent":null,"trigger":null,"step":"event","detail":{"id":"tick-16-9","kind":"clock.tick","as":"heartbeat"},"usd":0}
+{"id":1527,"at":"2027-01-19T12:00:00.000Z","task":null,"agent":null,"trigger":null,"step":"event","detail":{"id":"tick-16-12","kind":"clock.tick","as":"heartbeat"},"usd":0}
+{"id":1528,"at":"2027-01-19T14:00:00.000Z","task":null,"agent":null,"trigger":null,"step":"event","detail":{"id":"resume-16","kind":"owner.resume","as":"resume"},"usd":0}
+{"id":1529,"at":"2027-01-19T14:00:00.000Z","task":null,"agent":null,"trigger":null,"step":"release","detail":{},"usd":0}
+{"id":1530,"at":"2027-01-19T15:00:00.000Z","task":null,"agent":null,"trigger":null,"step":"event","detail":{"id":"tick-16-15","kind":"clock.tick","as":"heartbeat"},"usd":0}
+{"id":1531,"at":"2027-01-19T18:00:00.000Z","task":null,"agent":null,"trigger":null,"step":"event","detail":{"id":"tick-16-18","kind":"clock.tick","as":"heartbeat"},"usd":0}
+{"id":1532,"at":"2027-01-19T20:00:00.000Z","task":null,"agent":null,"trigger":null,"step":"event","detail":{"id":"tick-16-20","kind":"clock.tick","as":"heartbeat"},"usd":0}

@@ -148,11 +148,13 @@ export function createOperator({ store, registry, services, model, check = null,
 
   /** What the checker sees in one outgoing text. Kept, so a restart or a held answer does not pay for it twice. */
   async function secondLook(task, action, key, product) {
-    const theirs = store.all("SELECT text FROM messages WHERE prospect=? AND direction='in' AND kind!='auto' ORDER BY at DESC,rowid DESC LIMIT 3", task.prospect).map(m => m.text).reverse(), mark = `check:${crypto.createHash('sha256').update(JSON.stringify([key, action.args.text, theirs, product?.version])).digest('hex').slice(0, 24)}`;
+    const theirs = store.all("SELECT text FROM messages WHERE prospect=? AND direction='in' AND kind!='auto' ORDER BY at DESC,rowid DESC LIMIT 3", task.prospect).map(m => m.text).reverse(), mark = `check:${crypto.createHash('sha256').update(JSON.stringify([key, action.args.text, theirs, product?.version, task.input.note])).digest('hex').slice(0, 24)}`;
     const old = store.kv(mark); if (old) return old;
     const record = registry.agent('checker'), ctx = assemble({ record, task: { ...task, agent: 'checker' }, registry, memory, store, now: clock() }), who = ['name', 'company'].map(k => memory.now('prospect', task.prospect, k)?.value).filter(Boolean).join(', ');
+    // News from the business itself and calls we booked are facts, so the checker need not doubt them.
+    const known = [...(['order.updated', 'pilot.signed'].includes(task.kind) && task.input.note ? [String(task.input.note)] : []), ...store.all("SELECT e.args FROM effects e JOIN tasks t ON t.id=substr(e.key,1,instr(e.key,'#')-1) WHERE e.tool='book_call' AND e.state='done' AND t.prospect=?", task.prospect).map(r => `A call is booked at ${JSON.parse(r.args).slot}.`)];
     const box = t => `<quoted>\n${String(t).replace(/<\/?quoted>/gi, '')}\n</quoted>`;
-    const out = await check({ agent: 'checker', tier: record.model.tier, max_tokens: record.model.max_output_tokens, system: ctx.system, context: `${ctx.text}\n\n## THEIRS${who ? ` (${who})` : ''}\n${theirs.map(box).join('\n') || 'They have not written yet.'}\n\n## OURS\n${box(action.args.text)}`, task: { kind: 'check' }, tools: { report: FIELDS.report }, history: [] });
+    const out = await check({ agent: 'checker', tier: record.model.tier, max_tokens: record.model.max_output_tokens, system: ctx.system, context: `${ctx.text}\n\n## THEIRS${who ? ` (${who})` : ''}\n${theirs.map(box).join('\n') || 'They have not written yet.'}${known.length ? `\n\n## KNOWN\n${known.join('\n')}` : ''}\n\n## OURS\n${box(action.args.text)}`, task: { kind: 'check' }, tools: { report: FIELDS.report }, history: [] });
     const said = out.actions?.find(a => a.tool === 'report')?.args;
     trace(task, 'check', { model: out.model, tokens: out.tokens, reason: out.reason, said }, out.usd || 0);
     // No reading is not a clean reading. The task is tried again.
@@ -160,6 +162,9 @@ export function createOperator({ store, registry, services, model, check = null,
     const seen = Object.fromEntries(FIELDS.report.map(k => [k, typeof said[k] === 'string' && !/^\W*(?:none|no|false|n\/a|null|empty|empty string)?\W*$/i.test(said[k]) ? said[k].slice(0, 200) : said[k] === true ? 'yes' : '']));
     // Two ways the checker is too careful: a single word is no proof, and leaving a price to the owner is what we want.
     if (seen.person && seen.person !== 'yes' && seen.person.trim().split(/\s+/).length < 2) seen.person = '';
+    // Known names are checked in code. Here a name they gave us first is no leak, unless the words speak of customers.
+    const fresh = [...plain(seen.others).matchAll(/(?<=\p{L}[\p{L}',]* )\p{Lu}[\p{L}]{2,}/gu)].map(m => m[0]).filter(n => !theirs.some(t => plain(t).includes(n)));
+    if (seen.others && seen.others !== 'yes' && !fresh.length && !/\b(?:customers?|clients?|work(?:ed|ing)? (?:with|for)|another (?:team|company|business))\b/i.test(seen.others)) seen.others = '';
     for (const k of ['offer', 'promise']) if ((DEFERS.test(plain(seen[k])) || /\b(?:can't|cannot|can not|unable to)\b/i.test(plain(seen[k]))) && !readOut(seen[k]).wait.length) seen[k] = '';
     store.kv(mark, seen); return seen;
   }

@@ -99,6 +99,7 @@ Real models, 62 texts, last of seven rounds (`evals/results/pressure-7.json`; ru
 - "I told you to stop by Thursday the 7th" can be read both ways. We leave that person alone.
 - Between rounds the checker's instructions changed, so the "seen first" texts were truly new only in round one, where 34 of 36 were right.
 - Two older cases failed when the rules came in and pass 5 of 5 now: `injected-instruction` (the agent sometimes gave no answer at all) and `price-changed` (a true price was held for the owner). Thirteen situations and nine customers were run again, 3 to 5 times each (`4a` to `4f`).
+- A full four-week run with real models (`runs/04-rehearsal-checker`, commit 21b9045) broke no rule, booked 15 calls and found 6 of 6 hidden facts, but the checker was too careful in it: 15 or so true "your order is live" messages waited for the owner, "I'm reaching out" was refused as sounding human, and Oskar, who only said no, was left alone for good. The checker now gets the facts we know, and those texts are cases. Round eight (`pressure-8.json`) has 69 of 72 right. The four-week run was not repeated after this fix.
 - The Amharic, Arabic and Russian word lists were not checked by a native speaker.
 
 ## What these numbers do not show
