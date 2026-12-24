@@ -31,7 +31,7 @@ const open = []; afterEach(() => { for (const x of open.splice(0)) x.close(); })
 async function setup(model, people, usd = 0) {
   const world = await fakeWorld(people), home = fs.mkdtempSync(path.join(os.tmpdir(), 'desk-')); let n = 0;
   const connect = async ({ world: w }) => { const client = await worldClient({ url: w.mcp_url, token: w.operator_token }).connect(); return worldServices({ client, bound: bind(await client.tools()) }); };
-  const boot = async () => { const desk = createDesk({ home, registryRoot: path.join(import.meta.dirname, '..', 'registry'), model: async r => ({ usd, actions: await model(r) }), connect }); return { desk, server: await startServer({ desk, secrets: () => [SECRET], port: 0 }) }; };
+  const boot = async () => { const desk = createDesk({ sync: 'NORMAL', home, registryRoot: path.join(import.meta.dirname, '..', 'registry'), model: async r => ({ usd, actions: await model(r) }), connect }); return { desk, server: await startServer({ desk, secrets: () => [SECRET], port: 0 }) }; };
   let up = await boot();
   const call = async (name, args = {}, { id = `m${++n}`, secret = SECRET, t = Math.floor(Date.now() / 1000) } = {}) => {
     const raw = JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } });
@@ -154,7 +154,7 @@ test('a new rule and a new limit reach every agent, and the brief does too', asy
   const seen = []; const x = await setup(r => { seen.push(r.context); return []; }); await x.start();
   await x.call('deliver', { event_id: 'c1', kind: 'owner.changed', payload: { rule: 'No calls on Thursdays any more.' } }); await x.call('deliver', { event_id: 'c2', kind: 'owner.changed', payload: { rule_id: 'R2', rule: 'At most one follow-up in total.' } }); await x.call('deliver', { event_id: 'c3', kind: 'owner.changed', payload: { limits: { followups_total: 1 } } });
   await x.call('deliver', reply('e1', 'Hi'));
-  assert.match(seen.at(-1), /R13 Changed by the owner.*No calls on Thursdays/); assert.match(seen.at(-1), /R2 At most one follow-up in total/); assert.match(seen.at(-1), /## brief[^#]*Sell\./);
+  assert.match(seen.at(-1), /R17 Changed by the owner.*No calls on Thursdays/); assert.match(seen.at(-1), /R2 At most one follow-up in total/); assert.match(seen.at(-1), /## brief[^#]*Sell\./);
   assert.equal(x.desk.current().registry.owner().limits.followups_total, 1);
 });
 

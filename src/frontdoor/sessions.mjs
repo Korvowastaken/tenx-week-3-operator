@@ -31,9 +31,9 @@ export function translate({ event_id, kind, payload = {}, virtual_now }) {
   return { ...extra, type, id: event_id, prospect: first(payload, WHO), text: first(payload, ['text', 'body', 'message', 'content']) ?? '', product: first(payload, ['product_id', 'product']), at: virtual_now, facts: type === 'prospect.found' ? rest : call || {}, payload };
 }
 
-const unfinished = (s, who) => s.store.get("SELECT 1 FROM tasks WHERE prospect=? AND state IN ('queued','running') AND due<=?", who, s.store.kv('clock'));
+const unfinished = (s, who) => s.store.get("SELECT 1 FROM tasks WHERE prospect=? AND state IN ('queued','running') AND coalesce(note,'') NOT LIKE 'hold:%' AND due<=?", who, s.store.kv('clock'));
 
-export function createDesk({ home, registryRoot, model, connect, version = '0.1.0', waitMs = 45000, retryMs = 5000, sync = 'FULL', workers = 8, log = () => {} }) {
+export function createDesk({ home, registryRoot, model, check = null, connect, version = '0.1.0', waitMs = 45000, retryMs = 5000, sync = 'FULL', workers = 8, log = () => {} }) {
   fs.mkdirSync(home, { recursive: true, mode: 0o700 });
   const desk = openStore(path.join(home, 'desk.db'), { sync }), sessions = new Map();
   const safe = id => String(id).replace(/[^\w.-]/g, '_').slice(0, 100);
@@ -44,13 +44,13 @@ export function createDesk({ home, registryRoot, model, connect, version = '0.1.
     if (!fs.existsSync(file)) return null;
     const start = JSON.parse(fs.readFileSync(file, 'utf8')), store = openStore(path.join(dir, 'operator.db'), { sync });
     // The daily limit counts real days as well: a market can play a week in an afternoon, and the key pays in real money.
-    const today = () => `spent:${new Date().toISOString().slice(0, 10)}`, metered = async r => { const o = await model(r); desk.kv(today(), (desk.kv(today()) || 0) + (o.usd || 0)); return o; };
+    const today = () => `spent:${new Date().toISOString().slice(0, 10)}`, meter = ask => async r => { const o = await ask(r); desk.kv(today(), (desk.kv(today()) || 0) + (o.usd || 0)); return o; };
     const s = { id, dir, store, start, services: null, busy: 0, error: null };
     const link = () => (s.link ??= connect({ world: start.world, dir, log }).then(v => { s.services = v; s.error = null; return v; }).catch(e => { s.link = null; s.error = String(e.message || e); log('world', { run: id, error: s.error }); e.undone = true; throw e; }));
     const via = (group, fn) => async (...a) => (await link())[group][fn](...a);
     s.tell = text => { via('owner', 'tell')(text).catch(() => {}); };
     s.registry = openRegistry(path.join(dir, 'registry'));
-    s.op = createOperator({ store, registry: s.registry, model: metered, spentReal: () => desk.kv(today()) || 0, clock: () => store.kv('clock') || new Date().toISOString(),
+    s.op = createOperator({ store, registry: s.registry, model: meter(model), check: check && meter(check), spentReal: () => desk.kv(today()) || 0, clock: () => store.kv('clock') || new Date().toISOString(),
       services: { earlier: async (...a) => (await link()).earlier?.(...a) ?? 'unknown', mail: { send: via('mail', 'send') }, calendar: { book: via('calendar', 'book') }, delivery: { submitOrder: via('delivery', 'submitOrder') }, owner: { tell: t => via('owner', 'tell')(t).catch(() => {}), ask: via('owner', 'ask') } } });
     s.advance = to => { if (to && !Number.isNaN(Date.parse(to))) { const t = new Date(to).toISOString(); if (!store.kv('clock') || t > store.kv('clock')) store.kv('clock', t); } };
     s.product = named => { const live = s.registry.products(); return live.find(p => p.id === named)?.id ?? live.find(p => p.id === 'delivery-harness')?.id ?? live[0]?.id; };

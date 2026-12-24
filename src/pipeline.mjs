@@ -7,7 +7,7 @@ const QUIET = new Set(['not fit', 'call booked', 'pilot', 'closed', 'left alone'
 
 export function standing({ store, memory, owner, prospect, now }) {
   const count = (where, ...a) => store.get(`SELECT count(*) n, max(at) at FROM messages WHERE prospect=? AND ${where}`, prospect, ...a);
-  const out = count("direction='out'"), back = count("direction='in'"), followups = count("direction='out' AND kind='followup'").n;
+  const out = count("direction='out'"), back = count("direction='in' AND kind!='auto'"), followups = count("direction='out' AND kind='followup'").n;
   const stage = memory.now('work', prospect, 'stage')?.value ?? 'found', product = memory.now('work', prospect, 'product')?.value ?? null;
   const busy = !!store.get("SELECT 1 FROM tasks WHERE prospect=? AND state IN ('queued','running','waiting') LIMIT 1", prospect);
   const days = out.at ? Math.floor((Date.parse(now) - Date.parse(out.at)) / DAY) : null;

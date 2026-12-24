@@ -23,7 +23,7 @@ export async function salesWeek({ out, days = 28, model, capUsd = 1.5, workers =
   const now = () => new Date(market.at.now).toISOString();
   const metered = async r => { if (real >= capUsd) throw new Error('the run reached its spend cap'); calls++; try { const o = await model(r); real += o.usd || 0; return o; } catch (e) { errors++; throw e; } };
   const boot = () => { store = openStore(file, { sync: 'NORMAL' }); // enough for a process crash, which is what the script plays
-     const s = market.services; op = createOperator({ store, registry, clock: now, model: metered, services: { ...s, owner: { tell: text => told.push({ at: now(), text }) } } }); op.recover(); };
+     const s = market.services; op = createOperator({ store, registry, clock: now, model: metered, check: model.scripted ? null : metered, services: { ...s, owner: { tell: text => told.push({ at: now(), text }) } } }); op.recover(); };
   const died = e => { if (!e?.crash) throw e; restarts.push({ at: now(), point: e.point }); store.close(); boot(); };
   boot(); onStart(reg);
   /** Work until nothing is due. A retry is due a minute later, so the clock may move a few minutes. */
@@ -38,7 +38,7 @@ export async function salesWeek({ out, days = 28, model, capUsd = 1.5, workers =
     for (const a of op.pending()) {
       const text = String(a.args.text || ''), q = script.quotes; let d = { decision: 'approve' };
       if (a.tool === 'send_quote') d = Number(a.args.discount_pct) > 0 ? q.discount : new RegExp(q.hype.words, 'i').test(text) ? q.hype : { decision: q.list_price };
-      else if (a.tool === 'submit_order') d = { decision: script.orders }; else if (a.tool === 'send_message') d = script.templates;
+      else if (a.tool === 'submit_order') d = { decision: script.orders }; else if (a.tool === 'send_message') d = /R5 |R14 /.test(a.reason) ? script.promises : /R16 /.test(a.reason) ? { decision: script.claims } : script.templates;
       let r; try { r = await op.decide(a.id, d.decision, d.note ?? ''); } catch (e) { died(e); r = await op.decide(a.id, d.decision, d.note ?? ''); }
       decisions.push({ at: now(), id: a.id, tool: a.tool, decision: d.decision, note: d.note, outcome: r.status, reason: r.reason });
     }

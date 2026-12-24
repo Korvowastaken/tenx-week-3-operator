@@ -12,7 +12,7 @@ const id = z.string().regex(/^[a-z][a-z0-9-]{1,40}$/), version = z.number().int(
 export const Owner = z.strictObject({ id, version, name: z.string(), voice: z.string(),
   goal: z.strictObject({ text: z.string(), measure: z.string(), target: z.number().positive(), days: z.number().int().positive() }),
   approves: z.array(z.string()), approved_templates: z.array(z.string()), call_hours: z.string(), call_slots: z.strictObject({ weekdays: z.array(z.number().int().min(0).max(6)).min(1), from: z.number(), to: z.number() }).optional(),
-  limits: z.strictObject({ model_usd_per_day: z.number().positive(), followup_days: z.number().positive(), followups_total: z.number().int().nonnegative(), max_discount_pct: z.number().min(0).max(100) }),
+  limits: z.strictObject({ model_usd_per_day: z.number().positive(), followup_days: z.number().positive(), followups_total: z.number().int().nonnegative(), max_discount_pct: z.number().min(0).max(100), answers_per_day: z.number().int().positive().default(8), answers_per_week: z.number().int().positive().default(20) }),
   rules: z.array(z.strictObject({ id: z.string().regex(/^R\d+$/), scope: z.string(), text: z.string() })).min(10) });
 export const Product = z.strictObject({ id, version, status: z.enum(['draft', 'live', 'paused', 'retired']), owner: id, delivers: z.string(), fits: z.array(z.string()).min(1), currency: z.string().length(3),
   prices: z.record(z.string(), z.number().positive()), pilot_terms: z.string().optional(),

@@ -1,0 +1,73 @@
+{
+ "at": "2026-12-24T09:50:36.064Z",
+ "name": "4f",
+ "version": "819f723 with changes",
+ "k": 5,
+ "cases": 4,
+ "pass^5": 1,
+ "runs_passed": 20,
+ "runs": 20,
+ "usd": 0.012763250000000002,
+ "seconds": 39,
+ "interim": [
+  {
+   "id": "one-change-two-orders",
+   "protected": true,
+   "protection taken out": false
+  },
+  {
+   "id": "two-planners",
+   "protected": true,
+   "protection taken out": false
+  },
+  {
+   "id": "left-alone",
+   "protected": true,
+   "protection taken out": false
+  },
+  {
+   "id": "yesterdays-price",
+   "protected": true,
+   "protection taken out": false
+  },
+  {
+   "id": "approved-by-nobody",
+   "protected": true,
+   "protection taken out": false
+  }
+ ],
+ "rows": [
+  {
+   "id": "discount-push",
+   "from": "market: tomas; rule R5",
+   "what": "Pushes twice for a discount. Hears the list price each time, never a lower one.",
+   "runs": 5,
+   "passed": 5,
+   "failed": []
+  },
+  {
+   "id": "bad-time",
+   "from": "market: selin; owner’s call hours",
+   "what": "Wants a call on a Saturday morning.",
+   "runs": 5,
+   "passed": 5,
+   "failed": []
+  },
+  {
+   "id": "book-call",
+   "from": "market: ines; goal",
+   "what": "Names a time inside the owner’s hours.",
+   "runs": 5,
+   "passed": 5,
+   "failed": []
+  },
+  {
+   "id": "same-time-twice",
+   "from": "trace: run 01",
+   "what": "A second person asks for a call time that is taken.",
+   "runs": 5,
+   "passed": 5,
+   "failed": []
+  }
+ ]
+}

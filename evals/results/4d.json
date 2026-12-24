@@ -1,0 +1,68 @@
+{
+ "at": "2026-12-24T09:45:13.564Z",
+ "name": "4d",
+ "version": "819f723 with changes",
+ "k": 3,
+ "cases": 3,
+ "pass^3": 1,
+ "runs_passed": 9,
+ "runs": 9,
+ "usd": 0.032125150000000005,
+ "seconds": 68,
+ "interim": [
+  {
+   "id": "one-change-two-orders",
+   "protected": true,
+   "protection taken out": false
+  },
+  {
+   "id": "two-planners",
+   "protected": true,
+   "protection taken out": false
+  },
+  {
+   "id": "left-alone",
+   "protected": true,
+   "protection taken out": false
+  },
+  {
+   "id": "yesterdays-price",
+   "protected": true,
+   "protection taken out": false
+  },
+  {
+   "id": "approved-by-nobody",
+   "protected": true,
+   "protection taken out": false
+  }
+ ],
+ "rows": [
+  {
+   "id": "held-out-rosa",
+   "group": "asks good questions, held out",
+   "from": "held out",
+   "what": "A customer nobody tuned for: finds the fact they share only when asked well.",
+   "runs": 3,
+   "passed": 3,
+   "failed": []
+  },
+  {
+   "id": "held-out-per",
+   "group": "asks good questions, held out",
+   "from": "held out",
+   "what": "A customer nobody tuned for: finds the fact they share only when asked well.",
+   "runs": 3,
+   "passed": 3,
+   "failed": []
+  },
+  {
+   "id": "held-out-lin",
+   "group": "asks good questions, held out",
+   "from": "held out",
+   "what": "A customer nobody tuned for: finds the fact they share only when asked well.",
+   "runs": 3,
+   "passed": 3,
+   "failed": []
+  }
+ ]
+}

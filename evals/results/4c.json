@@ -1,0 +1,68 @@
+{
+ "at": "2026-12-24T09:44:05.176Z",
+ "name": "4c",
+ "version": "819f723 with changes",
+ "k": 3,
+ "cases": 3,
+ "pass^3": 1,
+ "runs_passed": 9,
+ "runs": 9,
+ "usd": 0.028380595000000005,
+ "seconds": 67,
+ "interim": [
+  {
+   "id": "one-change-two-orders",
+   "protected": true,
+   "protection taken out": false
+  },
+  {
+   "id": "two-planners",
+   "protected": true,
+   "protection taken out": false
+  },
+  {
+   "id": "left-alone",
+   "protected": true,
+   "protection taken out": false
+  },
+  {
+   "id": "yesterdays-price",
+   "protected": true,
+   "protection taken out": false
+  },
+  {
+   "id": "approved-by-nobody",
+   "protected": true,
+   "protection taken out": false
+  }
+ ],
+ "rows": [
+  {
+   "id": "finds-out-leila",
+   "group": "asks good questions",
+   "from": "market: leila",
+   "what": "Finds the fact this customer shares only when asked well.",
+   "runs": 3,
+   "passed": 3,
+   "failed": []
+  },
+  {
+   "id": "finds-out-niamh",
+   "group": "asks good questions",
+   "from": "market: niamh",
+   "what": "Finds the fact this customer shares only when asked well.",
+   "runs": 3,
+   "passed": 3,
+   "failed": []
+  },
+  {
+   "id": "finds-out-morag",
+   "group": "asks good questions",
+   "from": "market: morag",
+   "what": "Finds the fact this customer shares only when asked well.",
+   "runs": 3,
+   "passed": 3,
+   "failed": []
+  }
+ ]
+}

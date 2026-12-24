@@ -1,4 +1,5 @@
 // Every action gets a tier before it runs. The checks here belong to the executor: no agent record can loosen them.
+import { readOut } from './reading.mjs';
 import { KINDS, STAGES, bookedSlots } from './pipeline.mjs';
 const STRICT = { act: 0, act_and_tell: 1, wait: 2, never: 3 };
 const strictest = (a, b) => (STRICT[a] >= STRICT[b] ? a : b);
@@ -40,6 +41,18 @@ export function checkAction({ action, record, task, owner, product, memory, stor
       const own = t => String(t).replace(/\b(?:can(?:no|')t|can’t|cannot|can not|do(?:es)? not|don['’]t|doesn['’]t|won['’]t|will not|not able to|unable to|no|not|never|without)\s+(?:a\s+|any\s+|be\s+)?guarantee[sd]?\b/gi, '').replace(/\b\d+\s+(?:of|out of)\s+\d+\b|\b\d+(?:\.\d+)?\s*%/g, m => (stated.includes(m) ? '' : m));
       if (/\b\d+(?:\.\d+)?\s*(?:%|percent)\s+(?:of|faster|fewer|more|less|success|accura\w*|uptime|pass\w*)\b|\b\d+\s+(?:of|out of)\s+\d+\b|\b(?:guarantee[sd]?|never fails?|bug.free|100% (?:safe|correct))\b/i.test(own(args.text)) && !(args.claims || []).length) raise('never', 'R7 a factual claim that names no evidence');
     }
+  }
+  if (tool === 'send_message' || tool === 'send_quote') {
+    const fact = (who, key) => memory.now('prospect', who, key)?.value, theirs = store.all("SELECT text FROM messages WHERE prospect=? AND direction='in'", task.prospect).map(m => m.text).join('\n');
+    const team = fact(task.prospect, 'company'), others = store.all("SELECT DISTINCT subject FROM memory WHERE scope='prospect' AND key IN ('name','company') AND subject!=? AND replaced_by IS NULL AND forgotten IS NULL", task.prospect).map(r => ({ name: fact(r.subject, 'name'), company: fact(r.subject, 'company') })).filter(o => !team || o.company !== team);
+    const seen = readOut(args.text, { others, own: [fact(task.prospect, 'name'), team], theirWords: theirs, pilot: product?.prices.pilot });
+    for (const w of seen.never) raise('never', w);
+    for (const w of seen.wait) raise('wait', w);
+    for (const w of task.input?.flags ?? []) raise('wait', `R16 ${w}`);
+    if (tool === 'send_quote' && memory.now('work', task.prospect, 'stage')?.value === 'closed') raise('never', 'they have said no since');
+    // One voice at a time: while the owner decides what this person is told, nothing else goes out. A call that was just booked is confirmed.
+    const asked = !approved && task.kind === 'reply' && store.get("SELECT a.id FROM approvals a JOIN tasks t ON t.id=a.task WHERE t.prospect=? AND t.id!=? AND a.state IN ('pending','sending') AND a.tool IN ('send_message','send_quote')", task.prospect, task.id);
+    if (asked && tier !== 'never' && !store.get("SELECT 1 FROM effects WHERE tool='book_call' AND state='done' AND substr(key,1,instr(key,'#')-1)=?", task.id)) return { tier: 'wait', hold: 'owner', approval: asked.id, why: ['R13 the owner is still deciding on an earlier message to this person'] };
   }
   if (tool === 'send_message') {
     if (store.get("SELECT 1 FROM approvals WHERE task=? AND tool='submit_order' AND state IN ('pending','sending')", task.id)) raise('never', 'R9 the orders still wait for the owner, so there is nothing to tell the customer yet');

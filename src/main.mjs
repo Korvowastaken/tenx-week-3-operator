@@ -25,7 +25,7 @@ async function connect({ world, dir }) {
 }
 // The scripted model is for rehearsals that cost nothing.
 const model = process.env.OPERATOR_MODEL === 'scripted' ? (await import('../market/scripted.mjs')).scripted : openRouterModel(modelConfig());
-const desk = createDesk({ home, registryRoot: path.join(ROOT, 'registry'), model, sync: process.env.OPERATOR_SYNC || 'FULL', connect, log });
+const desk = createDesk({ check: process.env.OPERATOR_MODEL === 'scripted' ? null : model, home, registryRoot: path.join(ROOT, 'registry'), model, sync: process.env.OPERATOR_SYNC || 'FULL', connect, log });
 const server = await startServer({ desk, secrets, port: Number(process.env.PORT ?? 8790), log });
 log('started', { port: server.address().port, pid: process.pid });
 for (const s of ['SIGTERM', 'SIGINT']) process.on(s, () => { server.close(); setTimeout(() => process.exit(0), 200); });

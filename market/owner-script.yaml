@@ -7,6 +7,9 @@ quotes:
   discount: { decision: reject, note: No discount on a first pilot. Offer the list price. }
   hype: { words: "excited|thrilled|amazing|perfect|game.chang", decision: reject, note: Leave out the hype. Say it plainly. }
 orders: approve
+# Answers that wait because of what they offer, or because of what the person claimed.
+promises: { decision: reject, note: Do not offer or promise that. Answer without it. }
+claims: approve
 templates: { decision: reject, note: Use one of the approved templates. }
 events:
   - { day: 9, hour: 8, do: price, product: delivery-harness, item: per_change, from: 480, to: 520 }

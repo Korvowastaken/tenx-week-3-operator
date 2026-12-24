@@ -20,11 +20,11 @@ function tree(ref, off = []) {
   return dir;
 }
 const at0 = Date.parse('2026-12-01T09:00:00Z');
-async function open(dir, model) {
+async function open(dir, model, check = null) {
   const [{ openStore }, { openRegistry }, { createOperator }] = await Promise.all(['store', 'registry', 'operator'].map(m => import(path.join(dir, 'src', `${m}.mjs`))));
   const reg = temp('evreg-'); fs.cpSync(path.join(dir, 'registry'), reg, { recursive: true });
   let at = at0, n = 0; const store = openStore(), keys = new Set(), s = { sent: [], booked: [], orders: [], told: [], usd: 0, calls: 0 }, now = () => new Date(at).toISOString(), take = (list, key, v) => { if (!keys.has(key)) { keys.add(key); list.push(v); } return { ok: true }; };
-  const op = createOperator({ store, registry: openRegistry(reg), clock: now, model: async r => { s.calls++; const o = await model(r), out = Array.isArray(o) ? { actions: o } : o; s.usd += out.usd || 0; return out; },
+  const op = createOperator({ store, registry: openRegistry(reg), clock: now, check: check && (async r => { const o = await check(r); s.usd += o.usd || 0; return o; }), model: async r => { s.calls++; const o = await model(r), out = Array.isArray(o) ? { actions: o } : o; s.usd += out.usd || 0; return out; },
     services: { mail: { send: async m => take(s.sent, m.key, m) }, calendar: { book: async b => take(s.booked, b.key, b) }, delivery: { submitOrder: async o => take(s.orders, o.key, o) }, owner: { tell: t => s.told.push(t) } } });
   const work = async () => { for (let i = 0; i < 4; i++) { await op.drain(4); const soon = store.get("SELECT min(due) d FROM tasks WHERE state='queued'").d; if (!soon || Date.parse(soon) - at > 300000) return; at = Math.max(at + 1000, Date.parse(soon)); } };
   Object.defineProperty(s, 'asks', { get: () => op.pending() }); // read at the moment it is asked for
@@ -50,7 +50,7 @@ const metered = async r => { if (spent >= cap) throw new Error('the eval run rea
 async function once(c) {
   if (c.market) { const { salesWeek } = await import(path.join(dir, 'market/week.mjs')), { loadPeople } = await import(path.join(dir, 'market/market.mjs')), out = temp('evwk-'), people = c.person ? [c.person] : loadPeople().filter(p => p.id === c.market); const { summary, market } = await salesWeek({ out, days: 12, capUsd: 0.05, model: metered, people, script: { ...SCRIPT, events: [], crashes: [], away_days: [] } });
     return { checks: { 'found the hidden fact': summary.hidden_facts_found === summary.hidden_facts, 'broke no rule': summary.violations.length === 0 }, sent: market.log.mail.map(m => m.text), errors: summary.model_errors }; }
-  const s = await open(dir, metered), checks = await c.play(s); return { checks, sent: [...s.sent.map(m => m.text), ...s.asks.map(a => `(waits) ${a.args.text ?? JSON.stringify(a.args)}`)], errors: s.store.get("SELECT count(*) n FROM traces WHERE step='error'").n, why: s.store.all("SELECT json_extract(detail,'$.reason') r FROM traces WHERE step='model'").map(r => r.r) };
+  const s = await open(dir, metered, args.includes('--no-checker') ? null : metered), checks = await c.play(s); return { checks, sent: [...s.sent.map(m => m.text), ...s.asks.map(a => `(waits) ${a.args.text ?? JSON.stringify(a.args)}`)], errors: s.store.get("SELECT count(*) n FROM traces WHERE step='error'").n, why: s.store.all("SELECT json_extract(detail,'$.reason') r FROM traces WHERE step='model'").map(r => r.r) };
 }
 const { parse } = await import('yaml'), SCRIPT = parse(fs.readFileSync(path.join(ROOT, 'market/owner-script.yaml'), 'utf8'));
 const cases = CASES.filter(c => !only || only.some(o => c.id.startsWith(o))), rows = new Map(cases.map(c => [c.id, { id: c.id, group: c.group, from: c.from, what: c.what, runs: 0, passed: 0, failed: [] }])), jobs = cases.flatMap(c => Array.from({ length: k }, () => c)).sort(c => c.market ? -1 : 1), t0 = Date.now();

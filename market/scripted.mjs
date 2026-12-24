@@ -1,5 +1,6 @@
 // A stand-in for the model that does the plain right thing. It makes the whole four weeks testable in seconds, for free.
-export async function scripted(r) {
+export const scripted = Object.assign(answer, { scripted: true });
+async function answer(r) {
   const c = r.context, act = (tool, args) => ({ tool, args }), price = /Price per_change: EUR (\d+)/.exec(c)?.[1], out = a => ({ actions: a, reason: 'scripted', usd: 0.0001, model: 'scripted' });
   if (r.agent === 'research') return out([act('set_stage', { stage: /stack: [^(]*Node/i.test(c) && !/Recruiting/.test(c) ? 'fit' : 'not fit' })]);
   if (r.agent === 'lead') return out(r.task.kind === 'weekly-review' ? [act('forecast', { measure: 'calls_booked', value: 4, by: 'next week', why: 'same pace' }), act('report_to_owner', { text: 'On track.' })] : [...c.matchAll(/DUE ([\w-]+): prospect "(\w+)"/g)].map(m => act('assign_task', { agent: 'outreach', kind: m[1], prospect: m[2] })));
