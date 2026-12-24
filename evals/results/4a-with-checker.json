@@ -1,7 +1,7 @@
 {
  "at": "2026-12-24T09:39:04.714Z",
  "name": "4a-with-checker",
- "version": "819f723 with changes",
+ "version": "445e0b3 with changes",
  "k": 3,
  "cases": 13,
  "pass^3": 0.8461538461538461,

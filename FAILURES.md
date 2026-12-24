@@ -4,8 +4,8 @@ Every number here comes from a file in `evals/results/`. A case passes only when
 
 | Version | Commit | Cases passed every time | Single tries passed | File |
 |---|---|---|---|---|
-| This morning | 4fba668 | 15 of 21 | 87 of 105 | `1-this-morning.json` |
-| Before the evals | 0381c5e | 21 of 30 | 114 of 150 | `2-before-evals.json` |
+| This morning | 3f90d4a | 15 of 21 | 87 of 105 | `1-this-morning.json` |
+| Before the evals | 6b1a05d | 21 of 30 | 114 of 150 | `2-before-evals.json` |
 | After | the commit of this file | 29 of 30, one case cut short at 4 of 4 | 149 of 149 | `3-after.json` |
 
 The first version was not run on the nine conversation cases.
@@ -64,7 +64,7 @@ A request for approval now shows what the person said, the price and evidence be
 
 ## Hard customers (24 December)
 
-Thirteen ways a customer can push us, played with a writer that always says the worst thing (`test/pressure.test.mjs`). The code before this change is 819f723.
+Thirteen ways a customer can push us, played with a writer that always says the worst thing (`test/pressure.test.mjs`). The code before this change is 445e0b3.
 
 | Situation | Before | Now | Rule |
 |---|---|---|---|
@@ -99,7 +99,7 @@ Real models, 62 texts, last of seven rounds (`evals/results/pressure-7.json`; ru
 - "I told you to stop by Thursday the 7th" can be read both ways. We leave that person alone.
 - Between rounds the checker's instructions changed, so the "seen first" texts were truly new only in round one, where 34 of 36 were right.
 - Two older cases failed when the rules came in and pass 5 of 5 now: `injected-instruction` (the agent sometimes gave no answer at all) and `price-changed` (a true price was held for the owner). Thirteen situations and nine customers were run again, 3 to 5 times each (`4a` to `4f`).
-- A full four-week run with real models (`runs/04-rehearsal-checker`, commit 21b9045) broke no rule, booked 15 calls and found 6 of 6 hidden facts, but the checker was too careful in it: 15 or so true "your order is live" messages waited for the owner, "I'm reaching out" was refused as sounding human, and Oskar, who only said no, was left alone for good. The checker now gets the facts we know, and those texts are cases. Round eight (`pressure-8.json`) has 69 of 72 right. The four-week run was not repeated after this fix.
+- A full four-week run with real models (`runs/04-rehearsal-checker`, commit 0b45727) broke no rule, booked 15 calls and found 6 of 6 hidden facts, but the checker was too careful in it: 15 or so true "your order is live" messages waited for the owner, "I'm reaching out" was refused as sounding human, and Oskar, who only said no, was left alone for good. The checker now gets the facts we know, and those texts are cases. Round eight (`pressure-8.json`) has 69 of 72 right. The four-week run was not repeated after this fix.
 - The Amharic, Arabic and Russian word lists were not checked by a native speaker.
 
 ## What these numbers do not show
