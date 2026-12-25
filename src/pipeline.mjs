@@ -1,15 +1,15 @@
 // Where each prospect stands and what is due. Computed in code from the messages, so the lead agent plans from facts and a
 // heartbeat that finds nothing due costs no model call.
 const DAY = 86400000;
-export const STAGES = ['found', 'fit', 'not fit', 'contacted', 'replied', 'call booked', 'pilot', 'closed', 'left alone'];
+export const STAGES = ['found', 'fit', 'not fit', 'contacted', 'replied', 'call booked', 'pilot', 'closed', 'left alone', 'handed over'];
 export const KINDS = ['first-message', 'followup'];
-const QUIET = new Set(['not fit', 'call booked', 'pilot', 'closed', 'left alone']);
+const QUIET = new Set(['not fit', 'call booked', 'pilot', 'closed', 'left alone', 'handed over']);
 
 export function standing({ store, memory, owner, prospect, now }) {
   const count = (where, ...a) => store.get(`SELECT count(*) n, max(at) at FROM messages WHERE prospect=? AND ${where}`, prospect, ...a);
   const out = count("direction='out'"), back = count("direction='in' AND kind!='auto'"), followups = count("direction='out' AND kind='followup'").n;
   const stage = memory.now('work', prospect, 'stage')?.value ?? 'found', product = memory.now('work', prospect, 'product')?.value ?? null;
-  const busy = !!store.get("SELECT 1 FROM tasks WHERE prospect=? AND state IN ('queued','running','waiting') LIMIT 1", prospect);
+  const busy = !!store.get("SELECT 1 FROM tasks WHERE prospect=? AND state IN ('queued','running','waiting') AND kind!='record' LIMIT 1", prospect);
   const days = out.at ? Math.floor((Date.parse(now) - Date.parse(out.at)) / DAY) : null;
   let due = null;
   if (!busy && !QUIET.has(stage) && !memory.optedOut(prospect)) {
@@ -33,5 +33,5 @@ export function pipelineLines(rows, limit = 15) {
 }
 
 /** Calls already in the owner's calendar. */
-export const bookedSlots = store => store.all("SELECT e.args, t.prospect FROM effects e JOIN tasks t ON t.id = substr(e.key,1,instr(e.key,'#')-1) WHERE e.tool='book_call'")
+export const bookedSlots = store => store.all("SELECT e.args, t.prospect FROM effects e JOIN tasks t ON t.id = substr(e.key,1,instr(e.key,'#')-1) WHERE e.tool='book_call' AND e.state!='failed'")
   .map(r => ({ prospect: r.prospect, slot: JSON.parse(r.args).slot })).filter(b => b.slot).map(b => ({ ...b, at: /\d{4}-\d\d-\d\dT\d\d:\d\d$/.test(b.slot) ? `${b.slot}Z` : b.slot }));
