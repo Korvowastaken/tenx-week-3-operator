@@ -23,7 +23,21 @@ export function keyFromFile(file = process.env.OPENROUTER_KEY_FILE) {
   return fs.readFileSync(file, 'utf8').trim();
 }
 
-export function openRouterModel({ models, key = keyFromFile(), fallback = null, fetchImpl = fetch, timeoutMs = 25000 }) {
+/** This key is used up or refused, so another key may still work. A 403 can also be about the text, which no key changes. */
+const spent = e => e.status === 402 || e.status === 401 || (e.status === 403 && /\b(?:key|limit|credits?|quota|balance)\b/i.test(e.message));
+
+/** backup: a second key, used from the moment the first has no credit left. The first is tried again after an hour, because its limit can reset. */
+export function openRouterModel({ models, key = keyFromFile(), backup = null, onSwitch = () => {}, fallback = null, fetchImpl = fetch, timeoutMs = 25000, retryKeyMs = 3600000 }) {
+  let onBackup = 0;
+  const ask = async (id, req) => {
+    if (onBackup && Date.now() - onBackup >= retryKeyMs) onBackup = 0;
+    if (!backup || onBackup) return askWith(onBackup ? backup : key, id, req);
+    try { return await askWith(key, id, req); } catch (e) {
+      if (!spent(e)) throw e;
+      if (!onBackup) { onBackup = Date.now(); onSwitch(e.message); }
+      return askWith(backup, id, req);
+    }
+  };
   /** One try with the tier's model, then one with the fallback. After that the executor's own retries take over. */
   return async function model(req) {
     const id = models[req.tier] || models.mid;
@@ -36,7 +50,7 @@ export function openRouterModel({ models, key = keyFromFile(), fallback = null, 
       }
     }
   };
-  async function ask(id, req) {
+  async function askWith(key, id, req) {
     const user = [`Task: ${req.task.kind}${req.task.prospect ? ` for ${req.task.prospect}` : ''}.`, ...(req.task.note ? [`Note: ${req.task.note}`] : []), `Tools and their fields: ${JSON.stringify(req.tools)}`,
       req.history?.length ? `Results of your earlier actions on this task (fix anything refused): ${JSON.stringify(req.history).slice(0, 3000)}` : '', '', req.context].join('\n');
     const body = { model: id, max_tokens: Math.max(2000, req.max_tokens || 0), temperature: 0.2, usage: { include: true }, reasoning: { effort: 'low' }, response_format: { type: 'json_object' },
