@@ -46,6 +46,8 @@ Two secrets, both read from files outside the repository: `OPENROUTER_KEY_FILE` 
 
 When a service is down, the work is tried again until it is back, and the owner is told once that it is late. A 503 is read as "may have happened", because a service can do the work and lose the answer: it is sent again only under its key. Without a key, the world's mailbox or calendar is searched for it, and if that does not show it, the owner decides. Requests to the owner are sent again until they arrive, and a decision is saved before it is carried out. `test/outage.test.mjs` covers all of this.
 
+A market with a CRM (the tools `crm_list_leads`, `crm_upsert_lead` and `world_channel_send`) gets an adapter of its own, `src/frontdoor/market.mjs`. At the start it reads the owner's pages, writes their prices and evidence into the run's own copy of the registry, and asks the owner's people for the rules the pages leave out. One agent, `account`, then looks after each person. A second agent, `order-checker`, has to find the customer's own words before a pilot is ordered. `src/stages.mjs` decides an account's stage in the CRM, and `src/prices.mjs` reads the prices in a text. `node market/crm-week.mjs` rehearses four weeks of such a market in memory with real models: about two minutes and $0.05.
+
 The daily model limit ($1, in `registry/owner/owner.yaml`) counts market days and real days, because a market can play a week in an afternoon.
 
 ## The real week 2 harness
