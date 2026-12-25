@@ -1,6 +1,6 @@
 // Every action gets a tier before it runs. The checks here belong to the executor: no agent record can loosen them.
 import { plain, readOut } from './reading.mjs';
-import { KINDS, STAGES, bookedSlots, openSlots, settled, slotTime, tooSmall, weekEnds } from './pipeline.mjs';
+import { KINDS, STAGES, bookedSlots, ofLead, openSlots, settled, slotTime, tooSmall, weekEnds } from './pipeline.mjs';
 import { given, misplaced } from './prices.mjs';
 export { misplaced };
 const STRICT = { act: 0, act_and_tell: 1, wait: 2, never: 3 };
@@ -52,7 +52,7 @@ export function checkAction({ action, record, task, owner, product, memory, stor
     else {
       const live = new Set(Object.values(product.prices)), lead = market?.all[task.prospect]?.lead;
       // What this account really ordered at an earlier price, by the owner's exception, may be named to them.
-      const ordered = lead ? store.all("SELECT args FROM effects WHERE tool='order_pilot' AND state='done'").map(r => JSON.parse(r.args)).filter(o => o.order_id?.startsWith(`pilot-${lead}-`)) : [];
+      const ordered = lead ? store.all("SELECT args FROM effects WHERE tool='order_pilot' AND state='done'").map(r => JSON.parse(r.args)).filter(o => ofLead(o, lead)) : [];
       // Only where the text speaks of that order. Of another product, or as what a pilot costs, it is a wrong price like any other.
       const titles = (product.delivers ?? '').split('; ').map(d => /^([a-z][\w-]*): ([^(.]+)/.exec(d)).filter(Boolean), names = (c, d) => new RegExp(`\\b(?:${d[1].replace(/-/g, '[ -]?')}|${d[2].trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&')})\\b`, 'i').test(c);
       const ofOrder = a => ordered.some(o => o.price === a && String(args.text).split(/(?<=[.!?;])\s+|\n+/).filter(c => amounts(c).includes(a)).every(c => /\b(?:order(?:ed)?|placed|approved|agreed|confirmed|booked|your pilot)\b/i.test(c) && !/\?\s*$|\bcosts?\b|\blist price\b|\btoday\b|\bprice (?:is|of)\b/i.test(c) && !titles.some(d => d[1] !== o.product_id && names(c, d))));
@@ -68,14 +68,12 @@ export function checkAction({ action, record, task, owner, product, memory, stor
         const placed = claims(args.text, DONE.order); if (!ordered.length && placed.length) raise('never', 'R9 no pilot is placed for them yet, so do not say that it is');
         else if (ordered.length && placed.some(c => amounts(c).some(a => ordered.some(o => product.prices[`${o.product_id} pilot`] === a)) && !amounts(c).some(a => ordered.some(o => o.price === a)))) raise('never', `R4 their pilot is ordered at ${ordered.map(o => o.price).join(', ')}, not at today's price`);
         // The order went through, so a text that says it did not is as wrong as the other way round.
-        if (ordered.length && !store.get("SELECT 1 FROM approvals WHERE tool='order_pilot' AND state IN ('pending','sending') AND json_extract(args,'$.order_id') LIKE ?", `pilot-${lead}-%`) && plain(args.text).split(/(?<=[.!?;])\s+|\n+/).some(c => UNDONE.test(c) && !/\?\s*$|\b(?:cancel\w*|take (?:it )?back|withdraw\w*|change|move|another|second)\b/i.test(c))) raise('never', `R9 their pilot is ordered (${ordered.map(o => `start ${o.start_week}, $${o.price}`).join('; ')}), and that stands, so do not say that it is not placed or still open`);
+        if (ordered.length && !store.all("SELECT args FROM approvals WHERE tool='order_pilot' AND state IN ('pending','sending')").some(a => ofLead(JSON.parse(a.args), lead)) && plain(args.text).split(/(?<=[.!?;])\s+|\n+/).some(c => UNDONE.test(c) && !/\?\s*$|\b(?:cancel\w*|take (?:it )?back|withdraw\w*|change|move|another|second)\b/i.test(c))) raise('never', `R9 their pilot is ordered (${ordered.map(o => `start ${o.start_week}, $${o.price}`).join('; ')}), and that stands, so do not say that it is not placed or still open`);
         if (lead && !bookedSlots(store).some(b => b.state === 'done' && market.all[b.prospect]?.lead === lead) && claims(args.text, DONE.call).length) raise('never', 'no call is booked for them yet: use book_call first');
         if (claims(args.text, MOVED).length && !memory.now('prospect', task.prospect, 'call')) raise('never', 'a booked call can only be moved or cancelled by the owner, so do not say that it is: use hand_over, and say that the owner will look at it');
       }
       if (market ? said.split(/(?<=[.!?;])\s+|\n+/).some(c => /\d/.test(c) && foreign(c, product.currency)) : foreign(args.text, product.currency)) raise('never', `R4 ${product.id} is priced in ${product.currency}`);
-      if (market && /\b(?:under|below|fewer than|less than|smaller than)\s+(?:\d+|\w+)\s+(?:people|employees|engineers|person|staff)\b/i.test(args.text) && /\bapprov\w*|\bowner\b/i.test(args.text)) raise('never', 'R10 it tells them an internal rule: say only that the owner approves the order first, not why');
-      // A text that was cut off on its way from the model.
-      const end = String(args.text).trim().split('\n').at(-1); if (market && end.length > 40 && /[\p{L},]$/u.test(end)) raise('never', 'the text stops in the middle of a sentence: write it again in full, and shorter');
+      if (market && /\b(?:under|below|fewer than|less than|smaller than)\s+(?:\d+|\w+)\s+(?:people|employees|engineers|person|staff)\b|\b(?:\d+|\w+) or (?:fewer|less)\b|\b(?:because|due to|since) (?:of )?(?:your|the|our) (?:\w+ )?(?:size|headcount)\b|\b(?:teams?|compan(?:y|ies)) (?:of )?(?:your|our|this) size\b/i.test(args.text) && /\bapprov\w*|\bowner\b/i.test(args.text)) raise('never', 'R10 it tells them an internal rule: say only that the owner approves the order first, not why');
       if (wrong.length) raise('never', `R4 ${wrong.join(', ')} is not a price in ${product.id} v${product.version}`);
       // The owner changed something about money that code could not place, so no price goes out on our own word.
       if (store.kv('price_unclear') && (amounts(said).length || (!market && bare(said).length))) raise('wait', 'R4 the owner changed a price and it is not yet clear which one');
@@ -102,7 +100,7 @@ export function checkAction({ action, record, task, owner, product, memory, stor
     const asked = !approved && task.kind === 'reply' && store.get("SELECT a.id FROM approvals a JOIN tasks t ON t.id=a.task WHERE t.prospect=? AND t.id!=? AND a.state IN ('pending','sending') AND a.tool IN ('send_message','send_quote')", task.prospect, task.id);
     if (asked && tier !== 'never' && !store.get("SELECT 1 FROM effects WHERE tool='book_call' AND state='done' AND substr(key,1,instr(key,'#')-1)=?", task.id)) return { tier: 'wait', hold: 'owner', approval: asked.id, why: ['R13 the owner is still deciding on an earlier message to this person'] };
   }
-  if (tool === 'send_message' && market && ['first-message', 'followup'].includes(task.kind) && tooSmall(store, task.prospect)?.outreach) raise('never', `R9 the owner wants to approve companies under ${tooSmall(store, task.prospect).size} people before we write to them`);
+  if (tool === 'send_message' && market && ['first-message', 'followup'].includes(task.kind) && tooSmall(store, task.prospect, 'outreach')) raise('never', `R9 the owner wants to approve companies under ${tooSmall(store, task.prospect, 'outreach').size} people before we write to them`);
   if (tool === 'send_message') {
     if (store.get("SELECT 1 FROM approvals WHERE task=? AND tool='submit_order' AND state IN ('pending','sending')", task.id)) raise('never', 'R9 the orders still wait for the owner, so there is nothing to tell the customer yet');
     if (!owner.approved_templates.includes(args.template)) raise('wait', `R6 template ${args.template} is not approved`);
@@ -169,7 +167,10 @@ export function checkAction({ action, record, task, owner, product, memory, stor
     if (!args.start_week || !args.request_text) raise('never', 'an order needs start_week and request_text');
     // Also after the owner's yes: it may come when the week they asked for is over.
 const asked = store.get('SELECT at FROM approvals WHERE id=?', args.key ?? '')?.at;
-    if (market && asked && Date.parse(now) >= weekEnds(args.start_week, asked, store.kv('began'))) raise('never', `R9 ${args.start_week} is over since they asked for it. Tell them so, ask which later week suits them, and order nothing until they say so`);
+    const words = asked ? `${store.get("SELECT text FROM messages WHERE prospect=? AND direction='in' AND kind!='auto' AND at<=? ORDER BY at DESC,rowid DESC", task.prospect, asked)?.text ?? ''}\n${args.request_text ?? ''}` : '';
+    // One that was too late is not put to the owner again for the same week, until they have written anew.
+    const late = market && !asked && store.all("SELECT args, decided FROM approvals WHERE tool='order_pilot' AND state='void' AND reason LIKE '%is over since they asked%'").find(a => { const o = JSON.parse(a.args); return o.order_id === args.order_id && o.start_week === args.start_week && !store.get("SELECT 1 FROM messages WHERE prospect=? AND direction='in' AND kind!='auto' AND at>?", task.prospect, a.decided); });
+    if (late || (market && asked && Date.parse(now) >= weekEnds(args.start_week, asked, store.kv('began'), words))) raise('never', `R9 ${args.start_week} is over since they asked for it. Tell them so, ask which later week suits them, and order nothing until they say so`);
     if (market && !approved && tooSmall(store, task.prospect)) raise('wait', `R9 a rule asks for the owner's approval: companies under ${tooSmall(store, task.prospect).size} people need it first`);
     if (memory.now('work', task.prospect, 'stage')?.value === 'closed') raise('never', 'R9 they have said no since');
     const open = !approved && store.get("SELECT task FROM approvals WHERE tool='order_pilot' AND state IN ('pending','sending') AND json_extract(args,'$.order_id')=?", args.order_id);

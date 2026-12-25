@@ -14,7 +14,7 @@ export function standing({ store, memory, owner, prospect, now }) {
   // They named a day to come back on. Before it nobody writes to them, and from it on it is our turn, whoever wrote last.
   const resume = memory.now('work', prospect, 'resume_at')?.value || null, early = !!resume && Date.parse(resume) > Date.parse(now), turn = !!resume && !early && !(out.at && Date.parse(out.at) >= Date.parse(resume));
   let due = null;
-  if (!busy && !early && !settled(store, prospect) && !store.kv(`tricked:${prospect}`) && !tooSmall(store, prospect)?.outreach && !store.kv('unread')?.some(u => u.who === prospect) && !QUIET.has(stage) && !memory.optedOut(prospect)) {
+  if (!busy && !early && !settled(store, prospect) && !store.kv(`tricked:${prospect}`) && !tooSmall(store, prospect, 'outreach') && !store.kv('unread')?.some(u => u.who === prospect) && !QUIET.has(stage) && !memory.optedOut(prospect)) {
     if (!out.n) due = stage === 'fit' ? 'first-message' : turn ? 'followup' : null;
     else if (turn && followups < owner.limits.followups_total) due = 'followup';
     else if ((!back.at || Date.parse(back.at) <= Date.parse(out.at)) && Date.parse(now) - Date.parse(out.at) >= owner.limits.followup_days * DAY && followups < owner.limits.followups_total) due = 'followup';
@@ -25,19 +25,24 @@ export function standing({ store, memory, owner, prospect, now }) {
 }
 /** Someone at this account has ordered or has a call, so nobody there is asked again whether they are interested. */
 export const settled = (store, prospect) => { const lead = store.kv('market')?.all[prospect]?.lead; return !!lead && ['pilot_ordered', 'call_booked'].includes(store.kv(`crm:${lead}`)?.stage); };
+/** Whether an order is this account's. One account's id may be the start of another's. */
+export const ofLead = (o, lead) => !!lead && (o?.product_id ? o.order_id === `pilot-${lead}-${o.product_id}` : !!o?.order_id?.startsWith(`pilot-${lead}-`));
 /** The owner's rule about companies this small, when it holds for this person's: they decide before anything is ordered, and maybe before we write first. */
-export const tooSmall = (store, prospect) => { const rule = store.kv('small_size'), p = store.kv('market')?.all[prospect]; return rule && p?.lead && p.size != null && p.size < rule.size && !store.get("SELECT 1 FROM approvals WHERE state='approved' AND tool='order_pilot' AND json_extract(args,'$.order_id') LIKE ?", `pilot-${p.lead}-%`) ? rule : null; };
+export const tooSmall = (store, prospect, what = 'order') => { const rule = store.kv('small_size'), p = store.kv('market')?.all[prospect]; return rule?.[what] && p?.lead && p.size != null && p.size < rule.size && !store.all("SELECT args FROM approvals WHERE state='approved' AND tool='order_pilot'").some(a => ofLead(JSON.parse(a.args), p.lead)) ? rule : null; };
+const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
 /** The last moment of a start week. A plain "week-2" is a week of the month in some markets and of the run in others, so the later one counts. */
-export function weekEnds(week, asked, began) {
+export function weekEnds(week, asked, began, words = '') {
   const n = Number(/^\W*week[\s_-]*(\d{1,2})\W*$/i.exec(week ?? '')?.[1]); if (!n || !asked) return NaN;
   const d = new Date(asked), from = m => Date.UTC(d.getUTCFullYear(), m, 1), end = m => Math.min(from(m) + n * 7 * DAY, n >= 4 ? from(m + 1) : Infinity), month = d.getUTCMonth(), run = began ? Date.parse(`${String(began).slice(0, 10)}T00:00:00Z`) + n * 7 * DAY : 0;
-  return Math.max(end(month) > d.getTime() ? end(month) : end(month + 1), run);
+  const named = new RegExp(`\\bweek[\\s_-]*${n}\\b[^.!?\\n]{0,15}?\\b(?:next month|(${MONTHS.join('|')})[a-z]*)\\b|\\bnext month\\b[^.!?\\n]{0,25}\\bweek[\\s_-]*${n}\\b`, 'i').exec(words);
+  if (named) return end(named[1] ? month + (MONTHS.indexOf(named[1].toLowerCase()) - month + 12) % 12 : month + 1);
+  return Math.max(end(month) - d.getTime() > 3 * DAY ? end(month) : end(month + 1), run);
 }
 const CAPPED = /\b(?:only|max(?:imum)?|at most|no more than|up to|limit\w*|capacity|one|two|three|\d+)\b[^.\n]{0,60}\bpilots?\b[^.\n]{0,60}\b(?:per|each|every|same|at once|at a time|parallel|simultaneous\w*|a week|any week)\b|\bpilots?\b[^.\n]{0,60}\b(?:per week|a week|each week|at once|at a time|in parallel|simultaneous\w*|capacity)\b/i;
 /** Where the owner's side limits how many pilots may start: how many other companies have ordered, by start week. Without such a rule, or such an order, null. */
 export function elsewhere({ store, memory, prospect }) {
   const lead = store.kv('market')?.all[prospect]?.lead; if (!lead || !CAPPED.test([memory.now('business', 'brief', 'brief')?.value, ...memory.list('business', 'insiders').map(e => e.value)].join('\n'))) return null;
-  const rows = store.all("SELECT rowid n, state, args FROM effects WHERE tool='order_pilot' AND state IN ('done','started') ORDER BY rowid").map(r => ({ ...r, ...JSON.parse(r.args) })), mine = r => r.order_id?.startsWith(`pilot-${lead}-`), own = rows.find(r => mine(r) && r.state === 'started')?.n ?? Infinity, by = {};
+  const rows = store.all("SELECT rowid n, state, args FROM effects WHERE tool='order_pilot' AND state IN ('done','started') ORDER BY rowid").map(r => ({ ...r, ...JSON.parse(r.args) })), mine = r => ofLead(r, lead), own = rows.find(r => mine(r) && r.state === 'started')?.n ?? Infinity, by = {};
   // Of two orders on their way at once, the later one gives way.
   for (const r of rows) if (r.order_id && !mine(r) && (r.state === 'done' || r.n < own)) by[r.start_week] = (by[r.start_week] ?? 0) + 1;
   return Object.keys(by).length ? Object.entries(by).map(([w, n]) => `${w}: ${n}`).join(', ') : null;
