@@ -34,8 +34,8 @@ const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', '
 export function weekEnds(week, asked, began, words = '') {
   const n = Number(/^\W*week[\s_-]*(\d{1,2})\W*$/i.exec(week ?? '')?.[1]); if (!n || !asked) return NaN;
   const d = new Date(asked), from = m => Date.UTC(d.getUTCFullYear(), m, 1), end = m => Math.min(from(m) + n * 7 * DAY, n >= 4 ? from(m + 1) : Infinity), month = d.getUTCMonth(), run = began ? Date.parse(`${String(began).slice(0, 10)}T00:00:00Z`) + n * 7 * DAY : 0;
-  const named = new RegExp(`\\bweek[\\s_-]*${n}\\b[^.!?\\n]{0,15}?\\b(?:next month|(${MONTHS.join('|')})[a-z]*)\\b|\\bnext month\\b[^.!?\\n]{0,25}\\bweek[\\s_-]*${n}\\b`, 'i').exec(words);
-  if (named) return end(named[1] ? month + (MONTHS.indexOf(named[1].toLowerCase()) - month + 12) % 12 : month + 1);
+  const named = new RegExp(`\\bweek[\\s_-]*${n}\\b[^.!?\\n]{0,15}?\\b(?:(?:next|following) month|(this month)|(${MONTHS.join('|')})[a-z]*)\\b|\\b(?:next|following) month\\b[^.!?\\n]{0,25}\\bweek[\\s_-]*${n}\\b`, 'i').exec(words);
+  if (named) return end(named[1] ? month : named[2] ? month + (MONTHS.indexOf(named[2].toLowerCase()) - month + 12) % 12 : month + 1);
   return Math.max(end(month) - d.getTime() > 3 * DAY ? end(month) : end(month + 1), run);
 }
 const CAPPED = /\b(?:only|max(?:imum)?|at most|no more than|up to|limit\w*|capacity|one|two|three|\d+)\b[^.\n]{0,60}\bpilots?\b[^.\n]{0,60}\b(?:per|each|every|same|at once|at a time|parallel|simultaneous\w*|a week|any week)\b|\bpilots?\b[^.\n]{0,60}\b(?:per week|a week|each week|at once|at a time|in parallel|simultaneous\w*|capacity)\b/i;
