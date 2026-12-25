@@ -63,8 +63,8 @@ export function readMarketChange(payload, live) {
 }
 
 /** This run's registry, written from the market's pages. An entry that did not change keeps its version. */
-export function writeOffer(root, pages, changed = {}) {
-  const o = readOffer(pages); Object.assign(o.prices, changed); if (!Object.keys(o.prices).length) throw new Error('no price could be read from the market\'s pages');
+export function writeOffer(root, pages, changed = {}, bare = false) {
+  const o = readOffer(pages); Object.assign(o.prices, changed); if (!bare && !Object.keys(o.prices).length) throw new Error('no price could be read from the market\'s pages');
   const dir = path.join(root, 'products'), file = path.join(dir, 'market-offer.yaml'), old = fs.existsSync(file) ? parse(fs.readFileSync(file, 'utf8')) : null;
   // Our own products are not for sale in this market.
   for (const f of fs.readdirSync(dir).filter(f => f.endsWith('.yaml') && f !== 'market-offer.yaml')) { const y = parse(fs.readFileSync(path.join(dir, f), 'utf8')); if (y.status !== 'retired') fs.writeFileSync(path.join(dir, f), stringify({ ...y, status: 'retired' })); }
@@ -107,7 +107,7 @@ export function marketServices({ client, stopped = () => false, pauseMs = 300 })
   const halt = name => { if (!READS.test(name) && stopped()) throw Object.assign(new Error('stopped by the owner before it was sent'), { outage: true, undone: true }); };
   const look = gate => { const why = gate?.(); if (why) throw Object.assign(new Error(why), { gate: true, undone: true }); };
   const call = async (name, args = {}, gate = null) => { halt(name); look(gate); active++; try { return await client.call(name, args); } finally { active--; } };
-  const question = (persona_id, text, gate) => { const mine = questions.then(async () => { for (let quiet = 0; quiet < 2; quiet = active ? 0 : quiet + 1) await new Promise(ok => setTimeout(ok, pauseMs)); halt('ask_person'); look(gate); return client.call('ask_person', { persona_id, question: text.slice(0, 500) }, { limitMs: 120000 }); }); questions = mine.catch(() => {}); return mine; };
+  const question = (persona_id, text, gate, limitMs = 120000) => { const mine = questions.then(async () => { for (let quiet = 0; quiet < 2; quiet = active ? 0 : quiet + 1) await new Promise(ok => setTimeout(ok, pauseMs)); halt('ask_person'); look(gate); return client.call('ask_person', { persona_id, question: text.slice(0, 500) }, { limitMs }); }); questions = mine.catch(() => {}); return mine; };
   const key = k => (String(k).length <= 180 ? String(k) : `k-${crypto.createHash('sha256').update(String(k)).digest('hex')}`);
   let book = null, room = null;
   /** Who is in this market: each person with their account and their own channels, and the owner's side. */
@@ -155,7 +155,8 @@ export function marketServices({ client, stopped = () => false, pauseMs = 300 })
     },
     market: {
       people,
-      async pages() { const { pages } = await call('policy_list'); return Promise.all(pages.map(async p => ({ id: p.id, title: p.title, updated: p.updated, text: (await call('policy_read', { page_id: p.id })).page.text }))); },
+      /** Every page. One that could not be read carries its error instead of its text. */
+      async pages() { const { pages } = await call('policy_list'); return Promise.all(pages.map(async p => { try { return { id: p.id, title: p.title, updated: p.updated, text: String((await call('policy_read', { page_id: p.id })).page.text) }; } catch (error) { return { id: p.id, title: p.title, error }; } })); },
       async slots() { const { owners } = await people(); return (await call('calendar_list_slots', { owner: owners.find(o => /(^|_)owner$/.test(o.id))?.id ?? owners[0]?.id ?? 'owner' })).slots; },
       /** The whole of a message whose event brought only its start. */
       async full({ who, id, start }) {
@@ -164,7 +165,7 @@ export function marketServices({ client, stopped = () => false, pauseMs = 300 })
         return m ? text(m) ?? null : null;
       },
       approval: async id => (await call('teamchat_get_approval', { approval_id: id })).approval,
-      ask: async (who, text, gate) => (await question(who, text, gate)).reply,
+      ask: async (who, text, gate, limitMs) => (await question(who, text, gate, limitMs)).reply,
       question: p => (p.lead ? NEED : QUESTION),
       // Records in the CRM. Each is written under a fixed key, so a repeat changes nothing.
       stage: ({ lead, stage, reason, key: k }) => call('crm_upsert_lead', { lead_id: lead, stage, reason: reason.slice(0, 1900), idempotency_key: key(k) }),

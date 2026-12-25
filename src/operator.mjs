@@ -273,7 +273,7 @@ export function createOperator({ store, registry, services, model, check = null,
 
   async function act(task, record, action, key, approved = false) {
     // They take today's price while the owner still decides on the earlier one: that question has answered itself.
-    if (action.tool === 'order_pilot' && !approved && registry.product(task.input.product)?.prices[`${action.args.product_id} pilot`] === action.args.price) for (const o of store.all("SELECT id, task FROM approvals WHERE tool='order_pilot' AND state='pending' AND task!=? AND json_extract(args,'$.order_id')=? AND json_extract(args,'$.price')!=?", task.id, action.args.order_id, action.args.price)) {
+    if (action.tool === 'order_pilot' && !approved && action.args.price && registry.product(task.input.product)?.prices[`${action.args.product_id} pilot`] === action.args.price) for (const o of store.all("SELECT id, task FROM approvals WHERE tool='order_pilot' AND state='pending' AND task!=? AND json_extract(args,'$.order_id')=? AND json_extract(args,'$.price')!=?", task.id, action.args.order_id, action.args.price)) {
       const look = await orderLook(task, action.args); if (!look.refuse) settle(store.get('SELECT * FROM approvals WHERE id=?', o.id), { id: o.task, agent: record.id, input: {} }, 'void', 'they took the price in force');
     }
     const owner = registry.owner(), product = task.input.product ? registry.product(task.input.product) : null;

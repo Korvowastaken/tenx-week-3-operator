@@ -36,7 +36,7 @@ export function translate({ event_id, kind, payload = {}, virtual_now }) {
 
 const unfinished = (s, who) => s.store.get("SELECT 1 FROM tasks WHERE prospect=? AND state IN ('queued','running') AND coalesce(note,'') NOT LIKE 'hold:%' AND due<=?", who, s.store.kv('clock'));
 
-export function createDesk({ home, registryRoot, model, check = null, connect, version = '0.1.0', waitMs = 45000, retryMs = 5000, sync = 'FULL', workers = 8, factory = null, log = () => {} }) {
+export function createDesk({ home, registryRoot, model, check = null, connect, version = '0.1.0', waitMs = 45000, retryMs = 5000, setupMs = 150000, sync = 'FULL', workers = 8, factory = null, log = () => {} }) {
   fs.mkdirSync(home, { recursive: true, mode: 0o700 });
   const desk = openStore(path.join(home, 'desk.db'), { sync }), sessions = new Map();
   const safe = id => String(id).replace(/[^\w.-]/g, '_').slice(0, 100);
@@ -61,33 +61,61 @@ export function createDesk({ home, registryRoot, model, check = null, connect, v
     s.advance = to => { if (to && !Number.isNaN(Date.parse(to))) { const t = new Date(to).toISOString(); if (!store.kv('clock') || t > store.kv('clock')) store.kv('clock', t); } };
     s.product = named => { const live = s.registry.products(); return live.find(p => p.id === named)?.id ?? live.find(p => p.id === 'delivery-harness')?.id ?? live[0]?.id; };
     /** Read the pages again and put what they say in force. Returns what changed. */
-    s.readPages = async w => {
-      const pages = await w.market.pages(), o = writeOffer(path.join(dir, 'registry'), pages, store.kv('changed_prices') ?? {}), text = pages.map(p => `# ${p.title} (${p.updated})\n${p.text}`).join('\n\n');
+    s.readPages = async (w, late = false) => {
+      const all = await w.market.pages().catch(e => { if (!late) throw e; return [{ id: 'the list', error: e }]; }), pages = all.filter(p => !p.error), shut = all.filter(p => p.error), known = store.kv('unread_pages') ?? [];
+      // A page that is down is waited for, but not for ever. One we have read before may hold the offer, so without it nothing is written over.
+      const wait = shut.find(p => !late && !known.includes(p.id) && (p.error.outage || store.kv('market_read'))); if (wait) throw wait.error;
+      const o = writeOffer(path.join(dir, 'registry'), pages, store.kv('changed_prices') ?? {}, late), text = pages.map(p => `# ${p.title} (${p.updated})\n${p.text}`).join('\n\n');
+      store.kv('unread_pages', shut.map(p => p.id));
       s.op.memory.write({ scope: 'business', subject: 'brief', key: 'brief', value: [start.brief, text].filter(Boolean).join('\n\n').slice(0, 8000), source: "the market's policy pages", at: store.kv('clock') });
       return Object.entries(o.prices).filter(([k, v]) => o.before && o.before[k] !== v).map(([k, v]) => `${k} from $${o.before[k] ?? 'none'} to $${v}`);
     };
-    /** Ask everyone on the owner's side for the rules the brief leaves out. */
+    /** Ask everyone on the owner's side for the rules the brief leaves out. Returns whether all of them have answered. */
     s.askInsiders = async (w, round, more = null) => {
-      const { owners } = await w.market.people();
+      const { owners } = await w.market.people(), name = o => `${o.name}, ${o.title}, ${round || 'at the start'}`, heard = o => !!s.op.memory.now('business', 'insiders', name(o));
       await Promise.all(owners.map(async o => {
-        const key = `${o.name}, ${o.title}, ${round || 'at the start'}`;
-        if (s.op.memory.now('business', 'insiders', key)) return;
-        try { const a = String(await w.market.ask(o.id, more ?? w.market.question(o)) ?? '').slice(0, 900); if (a) s.op.memory.write({ scope: 'business', subject: 'insiders', key, value: a, source: `asked ${o.id}`, at: store.kv('clock') }); } catch (e) { log('insider', { who: o.id, error: String(e?.message || e) }); store.kv('insiders_missing', true); }
+        const key = name(o); if (heard(o)) return;
+        try { const a = String(await w.market.ask(o.id, more ?? w.market.question(o), null, setupMs / 2) ?? '').slice(0, 900); if (a) s.op.memory.write({ scope: 'business', subject: 'insiders', key, value: a, source: `asked ${o.id}`, at: store.kv('clock') }); } catch (e) { log('insider', { who: o.id, error: String(e?.message || e) }); }
       }));
+      return owners.every(heard);
     };
-    s.replay = () => { const early = store.kv('early') ?? []; if (!early.length) return; store.kv('early', null); for (const a of early) handle(s, a).catch(e => log('early', { event: a.event_id, error: String(e?.message || e) })); };
-    /** A market with a CRM is read once, before the first event is worked on. */
+    /** What was still missing when the work began, a page or a person's answer, is asked for a few times more, each time later. */
+    s.fillGaps = (n = 0) => { if (n < 5) setTimeout(async () => {
+      const gaps = store.kv('gaps'); if (!gaps || currentId() !== id) return; if (store.kv('killed')) return s.fillGaps(n);
+      try {
+        const w = await link(); if (gaps.pages) await s.readPages(w).then(() => { gaps.pages = store.kv('unread_pages').length > 0; }, e => log('pages', { run: id, error: String(e?.message || e) }));
+        if (gaps.people) gaps.people = !await s.askInsiders(w, ''); store.kv('gaps', gaps.pages || gaps.people ? gaps : null);
+      } catch (e) { log('gaps', { run: id, error: String(e?.message || e) }); }
+      s.fillGaps(n + 1);
+    }, retryMs * 12 * 2 ** n).unref(); };
+    /** What came before the market was read is kept in order, and leaves the list only when it has been taken in: a restart goes on from there. */
+    s.starting = () => !forCheck(id) && (!store.kv('market_read') || !!store.kv('early')?.length); s.taking = new Map();
+    s.keep = a => { const early = store.kv('early') ?? []; if (!early.some(x => x.event_id === a.event_id)) store.kv('early', [...early, a]); };
+    s.replay = async () => {
+      for (let a; (a = store.kv('early')?.[0]);) {
+        await new Promise(next => { const all = handle(s, a, next); s.taking.set(a.event_id, all); all.catch(e => { log('early', { event: a.event_id, error: String(e?.message || e) }); s.op.tell(`Something that came in while the run was being set up could not be worked on (${a.kind}, ${a.event_id}): ${String(e?.message || e).slice(0, 200)}`); }).finally(next); });
+        store.kv('early', store.kv('early').slice(1));
+      }
+    };
+    /** A market with a CRM is read once, before the first event is worked on. Customers wait for the owner's people too, whose
+     *  rules decide what may be ordered. Nobody can hold this up for good: a page or a person gets setupMs, then we begin without. */
     s.ready = () => (s.preparing ??= (async () => {
+      await null; // Taking in an event asks for this promise again, so it has to be in place first.
       if (forCheck(id)) return; if (store.kv('market_read')) return s.replay();
       const w = await link(); if (!w.market) { store.kv('market_read', 'none'); return s.replay(); }
-      const p = await w.market.people(); fitOwner(path.join(dir, 'registry')); await s.readPages(w); await s.askInsiders(w, '');
-      // Whoever could not answer is asked again before the first order.
-      if (store.kv('insiders_missing')) { store.kv('insiders_missing', null); await s.askInsiders(w, ''); }
-      store.kv('began', new Date(start.virtual_now ?? store.kv('clock')).toISOString()); store.kv('market', { all: p.all, first: p.first });
+      const p = await w.market.people(); fitOwner(path.join(dir, 'registry'));
+      if (!store.kv('pages_since')) store.kv('pages_since', Date.now()); await s.readPages(w, Date.now() - store.kv('pages_since') > setupMs);
+      // Whoever could not answer is asked once more. An answer that comes after the time is up still counts from then on.
+      const asks = s.askInsiders(w, '').then(all => all || s.askInsiders(w, '')), all = await within(asks, setupMs) && await asks;
+      if (store.kv('killed')) throw new Error('stopped by the owner before everyone was asked');
+      const priced = Object.keys(s.registry.product('market-offer').prices).length > 0, pages = !priced || store.kv('unread_pages').length > 0;
+      if (!priced) s.op.tell('No price could be read from your pages. Customers get answers, but no price and no order until one can be.');
+      if (pages || !all) { store.kv('gaps', { pages, people: !all }); asks.catch(() => {}).finally(() => s.fillGaps()); }
+      store.kv('began', new Date(Date.parse(start.virtual_now) || store.kv('clock') || Date.now()).toISOString()); store.kv('market', { all: p.all, first: p.first });
       for (const l of p.leads) if (l.stage !== 'new') store.kv(`crm:${l.lead_id}`, { stage: l.stage, n: 0 });
       for (const x of Object.values(p.all)) if (x.lead) s.op.receive({ id: `found:${x.id}`, type: 'prospect.found', prospect: x.id, product: 'market-offer', primary: p.first[x.lead] === x.id, facts: { name: x.name, title: x.title, company: x.company, team_size: x.size }, at: store.kv('clock') });
-      store.kv('market_read', 'yes'); log('market', { run: id, people: Object.keys(p.all).length, offer: s.registry.products()[0].prices }); s.replay();
-    })().catch(e => { s.preparing = null; log('market', { run: id, error: String(e.message || e) }); throw e; }));
+      store.kv('market_read', 'yes'); s.error = null; log('market', { run: id, people: Object.keys(p.all).length, offer: s.registry.products()[0].prices, gaps: store.kv('gaps') }); return s.replay();
+    })().catch(e => { s.preparing = null; s.error = String(e.message || e); log('market', { run: id, error: String(e.message || e) }); throw e; }));
     /** A decision whose notice got lost is still found. */
     s.decisions = async () => {
       if (!store.kv('market') || store.kv('killed')) return;
@@ -103,15 +131,17 @@ export function createDesk({ home, registryRoot, model, check = null, connect, v
       const got = await list(); const rows = Array.isArray(got) ? got : Object.values(got || {}).find(Array.isArray) || [];
       for (const r of rows) { const who = first(r, ['id', ...WHO]); if (who) s.op.receive({ id: `found:${who}`, type: 'prospect.found', prospect: who, product: s.product(r.product), facts: r }); }
     };
-    s.work = () => { s.busy++; const known = (store.kv('market_read') && !store.kv('early')?.length) || forCheck(id), start = known ? (store.kv('market') ? s.decisions() : null) : s.ready(); return (start ? start.then(() => s.op.drain(workers)) : s.op.drain(workers)).then(async () => { if (s.op.checkPipeline(`due:${store.kv('clock')}`)) await s.op.drain(workers); }).catch(e => log('work', { run: id, error: String(e?.message || e) })).finally(() => { s.busy--; again(); }); };
+    s.work = () => { s.busy++; const start = s.starting() ? s.ready() : store.kv('market') ? s.decisions().catch(e => log('decisions', { run: id, error: String(e?.message || e) })) : null; return (start ? start.then(() => s.op.drain(workers)) : s.op.drain(workers)).then(async () => { if (s.op.checkPipeline(`due:${store.kv('clock')}`)) await s.op.drain(workers); }).catch(e => log('work', { run: id, error: String(e?.message || e) })).finally(() => { s.busy--; again(); }); };
     /** While a service is down no event may come to wake us, so what it holds up is tried again in real time, more slowly each time. */
     let timer = null, pause = retryMs;
     const again = () => {
       // Until the market has been read nobody can work, so the reading itself is tried again too.
-      if (!s.op.stalled() && (forCheck(id) || store.kv('market_read'))) { pause = retryMs; return; }
+      if ((!s.op.stalled() && !s.starting()) || s.over()) { pause = retryMs; return; }
       if (timer || currentId() !== id) return;
-      timer = setTimeout(() => { timer = null; if (currentId() !== id || s.op.status().killed) return; s.op.retry(); s.work(); }, pause); timer.unref(); pause = Math.min(pause * 2, 60000);
+      timer = setTimeout(() => { timer = null; if (currentId() !== id || s.op.status().killed) return; s.op.retry(); s.work(); }, pause); timer.unref(); pause = Math.min(pause * 2, s.starting() ? 15000 : 60000);
     };
+    /** The world says this run has ended, so there is nothing left to wait for. */
+    s.over = () => /\brun_ended\b/.test(s.error ?? '');
     /** Near the end of each market week the lead reviews the goal and makes a forecast. */
     s.review = () => { const n = Math.floor((Date.parse(store.kv('clock')) - Date.parse(start.virtual_now) + 2.6 * 86400000) / (7 * 86400000)); if (n > (store.kv('reviewed') || 0)) { store.kv('reviewed', n); s.op.weekly(n); } };
     /** An order's news may name only the order. We know who asked for it. */
@@ -128,10 +158,10 @@ export function createDesk({ home, registryRoot, model, check = null, connect, v
       if (looking || currentId() !== id || !store.kv('market') || store.kv('killed') || !s.op.pending().length) return;
       looking = true; const n = s.op.pending().length; try { await s.decisions(); if (s.op.pending().length !== n) await s.work(); } catch (e) { log('decisions', { run: id, error: String(e?.message || e) }); } finally { looking = false; }
     }, 15000).unref();
-    s.op.recover(); sessions.set(id, s); return s;
+    s.op.recover(); sessions.set(id, s); if (store.kv('gaps')) s.fillGaps(); return s;
   }
   const link2 = s => s.link2();
-  const handle = (s, a) => calls.handle(s, a);
+  const handle = (s, a, taken) => calls.handle(s, a, taken);
   const currentId = () => desk.kv('current');
   const forCheck = id => String(id ?? '').startsWith('check-');
   const pick = id => open(forCheck(id) ? 'check-run_id' : currentId() ?? 'check-run_id');
@@ -165,17 +195,20 @@ export function createDesk({ home, registryRoot, model, check = null, connect, v
       const s = pick(a.event_id); if (!s) throw new Error('no session is open');
       return answered(`event:${s.id}:${a.event_id}`, async () => {
         s.advance(a.virtual_now);
-        if (!forCheck(s.id) && !s.store.kv('market_read')) {
+        if (s.starting()) {
+          // The owner's word to go on counts now. Kept for later it could undo a stop that came after it.
+          const e = translate(a); if (e.type === 'resume') { s.op.release(); s.store.kv('pages_since', null); s.op.trace(null, 'event', { id: a.event_id, kind: a.kind, as: e.type }); s.work(); return { event_id: a.event_id, status: 'handled', summary: 'resumed' }; }
           // An opt-out counts from this moment, whatever else is not ready.
-          const e = translate(a); if (e.prospect && (e.type === 'opt_out' || (e.type === 'reply' && wantsStop(e.text)))) s.op.memory.write({ scope: 'prospect', subject: e.prospect, key: 'opted_out', value: 'yes', source: `event ${a.event_id}`, at: s.store.kv('clock') });
-          if (!s.op.status().killed) await within(s.ready().then(() => true, () => true), Math.min(waitMs / 2, 20000));
-          if (!s.store.kv('market_read')) { s.store.kv('early', [...(s.store.kv('early') ?? []), a]); log('early', { event: a.event_id }); s.again(); const halted = s.op.status().killed; return { event_id: a.event_id, status: halted ? 'deferred' : 'accepted', summary: halted ? 'stopped by the kill switch; kept for when the owner resumes' : 'kept; it is worked on as soon as the market has been read' }; }
+          if (e.prospect && (e.type === 'opt_out' || (e.type === 'reply' && wantsStop(e.text)))) s.op.memory.write({ scope: 'prospect', subject: e.prospect, key: 'opted_out', value: 'yes', source: `event ${a.event_id}`, at: s.store.kv('clock') });
+          s.keep(a); if (s.store.kv('market_read') || !s.op.status().killed) await within(s.ready().then(() => true, () => true), Math.min(waitMs / 2, 20000));
+          if (s.taking.has(a.event_id)) return s.taking.get(a.event_id);
+          log('early', { event: a.event_id }); s.again(); const halted = s.op.status().killed; return { event_id: a.event_id, status: halted ? 'deferred' : 'accepted', summary: halted ? 'stopped by the kill switch; kept for when the owner resumes' : 'kept; it is worked on as soon as the market has been read' };
         }
         return handle(s, a);
       });
     },
     /** Work on one event, once the market is known. */
-    async handle(s, a) {
+    async handle(s, a, taken = () => {}) {
         const e = translate(a), m = s.store.kv('market'), say = (status, summary) => ({ event_id: a.event_id, status, summary: String(summary).slice(0, 1500) });
         // An event may name the account and not the person.
         if (m && e.prospect && !m.all[e.prospect] && m.first[e.prospect]) e.prospect = m.first[e.prospect];
@@ -187,7 +220,7 @@ export function createDesk({ home, registryRoot, model, check = null, connect, v
           if (rest) e.text = String(rest); else e.note = 'Only the start of their message arrived. Answer what is there, and ask them to send the rest if it matters.';
         }
         if (e.type === 'order.updated') { e.prospect = e.prospect ?? s.orderedBy(e.order_id) ?? null; if (e.order_id) { e.note ??= `Order ${e.order_id} is now ${e.order_state ?? 'updated'}.`; if (e.order_state) e.facts = { [`order ${e.order_id}`]: e.order_state }; } }
-        s.op.trace(null, 'event', { id: a.event_id, kind: a.kind, as: e.type });
+        taken(); s.op.trace(null, 'event', { id: a.event_id, kind: a.kind, as: e.type });
         // The owner's change is in force before anything else is done, also while everything is stopped.
         if (e.type === 'owner.changed' && m) {
           const root = path.join(s.dir, 'registry'), at = s.store.kv('clock'), live = s.registry.product('market-offer').prices, c = readMarketChange(a.payload, live), known = { ...s.store.kv('changed_prices'), ...c.prices };
@@ -234,7 +267,7 @@ export function createDesk({ home, registryRoot, model, check = null, connect, v
         if (done && e.prospect && s.op.stalled(e.prospect)) return say('deferred', `${e.type} taken in; a service is down and it is tried again until it is back`);
         return say(done ? 'handled' : 'accepted', done ? `${e.type} taken in and worked on` : `${e.type} taken in; still working`);
     },
-    status: () => { const s = open(currentId() ?? 'check-run_id'); if (!s) return { state: 'idle' }; const st = s.op.status(); return { state: st.killed ? 'stopped' : s.busy ? 'working' : 'idle', note: [`tasks ${JSON.stringify(st.tasks)}`, `waiting for the owner ${st.approvals}`, `spent today $${(desk.kv(`spent:${new Date().toISOString().slice(0, 10)}`) || 0).toFixed(3)}`, s.error && `world: ${s.error}`].filter(Boolean).join('; ') }; },
+    status: () => { const s = open(currentId() ?? 'check-run_id'); if (!s) return { state: 'idle' }; const st = s.op.status(); return { state: st.killed ? 'stopped' : s.busy || (s.starting() && !s.over()) ? 'working' : 'idle', note: [s.starting() && 'the run is being set up', `tasks ${JSON.stringify(st.tasks)}`, `waiting for the owner ${st.approvals}`, `spent today $${(desk.kv(`spent:${new Date().toISOString().slice(0, 10)}`) || 0).toFixed(3)}`, s.error && `world: ${s.error}`].filter(Boolean).join('; ') }; },
     // A late repeat of an old stop must not undo the owner's resume, so it only gets the first answer again.
     stop: a => { const s = pick(a.stop_id), halt = () => { let open_actions = 0; if (s) { s.advance(a.virtual_now); s.op.kill(); s.op.trace(null, 'stop', { reason: a.reason }); open_actions = s.op.status().tasks.running ?? 0; } return { stopped: true, open_actions }; }; return a.stop_id ? answered(`stop:${s?.id}:${a.stop_id}`, halt) : halt(); },
   };
