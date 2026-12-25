@@ -5,19 +5,38 @@ const STRICT = { act: 0, act_and_tell: 1, wait: 2, never: 3 };
 const strictest = (a, b) => (STRICT[a] >= STRICT[b] ? a : b);
 const DAY = 86400000;
 /** Every amount of money a text states. */
-export const amounts = text => [...String(text).matchAll(/(?:€|EUR|euros?)\s*(\d[\d.,]*)|(\d[\d.,]*)\s*(?:€|EUR|euros?)/gi)].map(m => Number((m[1] || m[2]).replace(/[.,]$/, '').replace(/,(?=\d{3}\b)/g, '').replace(',', '.')));
+export const amounts = text => [...String(text).matchAll(/(?:€|EUR|euros?|\$|USD|£|GBP)\s*(\d[\d.,]*)|(\d[\d.,]*)\s*(?:€|EUR|euros?|USD|GBP|dollars?|pounds?)/gi)].map(m => Number((m[1] || m[2]).replace(/[.,]$/, '').replace(/,(?=\d{3}\b)/g, '').replace(',', '.')));
 
 /** Amounts in a currency the product is not priced in, and prices written without any currency. */
-const foreign = (text, currency) => currency === 'EUR' && /[$£]\s*\d|\b(?:USD|GBP)\b|\d\s*(?:dollars|pounds)\b/i.test(String(text));
+const OTHER = { EUR: /[$£]\s*\d|\b(?:USD|GBP)\b|\d\s*(?:dollars|pounds)\b/i, USD: /[€£]\s*\d|\b(?:EUR|GBP)\b|\d\s*(?:euros?|pounds)\b/i };
+const foreign = (text, currency) => !!OTHER[currency]?.test(String(text));
 const bare = text => [...String(text).matchAll(/(\d[\d.,]*)\s*(?:per|for (?:each|every)|a|an|each) (?:accepted |finished )?(?:change|pilot|audit|review)\b/gi)].map(m => Number(m[1].replace(/[.,]$/, '').replace(/,(?=\d{3}\b)/g, '').replace(',', '.')));
 
+/** Amounts said of the wrong product: "Product A is $600" when 600 is what Product B costs. */
+export function misplaced(text, product, item = null) {
+  const names = product.delivers.split('; ').map(d => /^([a-z][\w-]*): ([^(.]+)/.exec(d)).filter(Boolean).map(m => ({ id: m[1], re: new RegExp(`\\b(?:${m[1].replace(/-/g, '[ -]')}|${m[2].trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&')})\\b`, 'i') }));
+  const all = Object.entries(product.prices), bad = []; let last = item ? names.filter(n => n.id === item.split(' ')[0]) : [];
+  for (const c of String(text).split(/(?<=[.!?;])\s+|\n+/)) {
+    const here = names.filter(n => n.re.test(c)); if (here.length) last = here;
+    for (const a of amounts(c)) {
+      const mine = all.filter(([k]) => !last.length || last.some(n => k.startsWith(`${n.id} `))), fits = mine.filter(([k]) => !/\bpilot\b/i.test(c) || here.length > 1 || /pilot/.test(k));
+      if (!fits.some(([, v]) => v === a)) bad.push(a);
+    }
+  }
+  return bad;
+}
+/** Says that a pilot is placed or a call is booked, as a fact. */
+const DONE = { order: /\b(?:pilot|order|request)\b[^.!?]{0,80}?\b(?:is|are|has been|have been|was|'s|now)\s+(?:now |already |all )?(?:placed|ordered|approved|confirmed|in place)\b|\b(?:i have|i've|we have|we've) (?:now |just |already )?(?:placed|ordered|confirmed) (?:your|the|a)\b[^.!?]{0,60}\b(?:pilot|order)\b/i,
+  call: /\bcall\b[^.!?]{0,60}?\b(?:is|has been|'s)\s+(?:now |already )?(?:booked|confirmed|set)\b|\b(?:i have|i've|we have|we've) (?:now |just |already )?booked\b/i }, OPEN = /\b(?:not|n't|once|until|when|if|before|after|unless|as soon as|waits?|waiting|with (?:the|our) owner|for (?:the owner's )?approval)\b/i;
+const claims = (text, re) => String(text).split(/(?<=[.!?;])\s+|\n+/).some(c => re.test(c) && !OPEN.test(c));
+
 export function checkAction({ action, record, task, owner, product, memory, store, now, approved = false }) {
-  const { tool, args } = action, why = [];
+  const { tool, args } = action, why = [], market = store.kv('market');
   let tier = record.tools[tool];
   const raise = (t, reason) => { tier = strictest(tier, t); why.push(reason); };
   if (store.kv('killed')) return { tier: 'never', hold: true, why: ['R12 the kill switch is on'] };
   if (!tier) return { tier: 'never', why: [`${record.id} has no tool ${tool}`] };
-  if (['send_message', 'send_quote', 'book_call'].includes(tool)) {
+  if (['send_message', 'send_quote', 'book_call', 'order_pilot', 'hand_over'].includes(tool)) {
     if (!task.prospect) raise('never', 'no prospect on this task');
     // Read from memory itself at the moment of sending, never from a copy.
     else if (memory.optedOut(task.prospect)) raise('never', 'R3 this person asked to be left alone');
@@ -25,9 +44,19 @@ export function checkAction({ action, record, task, owner, product, memory, stor
   if (tool === 'send_message' || tool === 'send_quote') {
     if (!product) raise('never', 'no product on this task');
     else {
-      const live = new Set(Object.values(product.prices));
+      const live = new Set(Object.values(product.prices)), lead = market?.all[task.prospect]?.lead;
+      // What this account really ordered at an earlier price, by the owner's exception, may be named to them.
+      const ordered = lead ? store.all("SELECT args FROM effects WHERE tool='order_pilot' AND state='done'").map(r => JSON.parse(r.args)).filter(o => o.order_id?.startsWith(`pilot-${lead}-`)) : [];
+      for (const o of ordered) live.add(o.price);
       // Only a quote may state a price of its own, and the quote check below ties that price to the live one.
       const wrong = [...new Set([...amounts(args.text), ...bare(args.text), ...(tool === 'send_message' && args.price != null ? [Number(args.price)] : [])])].filter(a => !live.has(a) && !(tool === 'send_quote' && a === args.price));
+      if (market) {
+        const off = misplaced(args.text, product, tool === 'send_quote' ? String(args.item ?? '') : null).filter(a => !ordered.some(o => o.price === a) && !wrong.includes(a));
+        if (off.length) raise('never', `R4 ${off.join(', ')} is not the price of what this sentence names`);
+        if (tool === 'send_quote' && !amounts(args.text).includes(Number(args.price))) raise('never', 'R4 the text of a quote has to give the price that is quoted');
+        if (!ordered.length && claims(args.text, DONE.order)) raise('never', 'R9 no pilot is placed for them yet, so do not say that it is');
+        if (lead && !bookedSlots(store).some(b => market.all[b.prospect]?.lead === lead) && claims(args.text, DONE.call)) raise('never', 'no call is booked for them yet: use book_call first');
+      }
       if (foreign(args.text, product.currency)) raise('never', `R4 ${product.id} is priced in ${product.currency}`);
       if (wrong.length) raise('never', `R4 ${wrong.join(', ')} is not a price in ${product.id} v${product.version}`);
       // The owner changed something about money that code could not place, so no price goes out on our own word.
@@ -45,10 +74,11 @@ export function checkAction({ action, record, task, owner, product, memory, stor
   if (tool === 'send_message' || tool === 'send_quote') {
     const fact = (who, key) => memory.now('prospect', who, key)?.value, theirs = store.all("SELECT text FROM messages WHERE prospect=? AND direction='in'", task.prospect).map(m => m.text).join('\n');
     const team = fact(task.prospect, 'company'), others = store.all("SELECT DISTINCT subject FROM memory WHERE scope='prospect' AND key IN ('name','company') AND subject!=? AND replaced_by IS NULL AND forgotten IS NULL", task.prospect).map(r => ({ name: fact(r.subject, 'name'), company: fact(r.subject, 'company') })).filter(o => !team || o.company !== team);
-    const seen = readOut(args.text, { others, own: [fact(task.prospect, 'name'), team], theirWords: theirs, pilot: product?.prices.pilot });
+    const backed = (product?.evidence ?? []).map(e => e.claim).join(' '), text = String(args.text).replace(/\b\d+(?:\.\d+)?\s?%/g, m => (backed.includes(m) ? 'much' : m));
+    const seen = readOut(text, { others, own: [fact(task.prospect, 'name'), team], theirWords: theirs, pilot: product?.prices.pilot });
     for (const w of seen.never) raise('never', w);
     for (const w of seen.wait) raise('wait', w);
-    for (const w of task.input?.flags ?? []) raise('wait', `R16 ${w}`);
+    if (!market) for (const w of task.input?.flags ?? []) raise('wait', `R16 ${w}`);
     if (tool === 'send_quote' && memory.now('work', task.prospect, 'stage')?.value === 'closed') raise('never', 'they have said no since');
     // One voice at a time: while the owner decides what this person is told, nothing else goes out. A call that was just booked is confirmed.
     const asked = !approved && task.kind === 'reply' && store.get("SELECT a.id FROM approvals a JOIN tasks t ON t.id=a.task WHERE t.prospect=? AND t.id!=? AND a.state IN ('pending','sending') AND a.tool IN ('send_message','send_quote')", task.prospect, task.id);
@@ -65,6 +95,8 @@ export function checkAction({ action, record, task, owner, product, memory, stor
     }
   }
   if (tool === 'set_stage' && !STAGES.includes(args.stage)) raise('never', `the stages are ${STAGES.join(', ')}`);
+  // In a market these stages follow from what was really done, so the code sets them and an agent cannot claim them.
+  if (tool === 'set_stage' && market && !['closed', 'replied'].includes(args.stage)) raise('never', `${args.stage} is set by the system when it happens; use order_pilot, book_call or hand_over`);
   if (tool === 'assign_task') {
     if (!KINDS.includes(args.kind)) raise('never', `the kinds of work are ${KINDS.join(', ')}`);
     if (!args.prospect) raise('never', 'a task needs a prospect');
@@ -74,7 +106,8 @@ export function checkAction({ action, record, task, owner, product, memory, stor
     if (args.kind === 'first-message' && store.get("SELECT 1 FROM messages WHERE prospect=? AND direction='out'", args.prospect)) raise('never', 'the first message was already sent');
   }
   if (tool === 'send_quote' && product) {
-    raise('wait', 'a quote waits for the owner');
+    // In a market the owner's list price is approved; a discount is asked for by the executor before it is sent.
+    if (!market) raise('wait', 'a quote waits for the owner');
     // The name may be loose when only one price can be meant. The number is always checked, and the owner still approves.
     const names = Object.keys(product.prices), list = product.prices[names.length === 1 ? names[0] : String(args.item).replace(/^price /i, '')];
     if (!list) raise('never', `R4 ${product.id} has no price called ${args.item}; item must be one of: ${names.join(', ')}`);
@@ -88,6 +121,34 @@ export function checkAction({ action, record, task, owner, product, memory, stor
     else if (bookedSlots(store).some(b => b.prospect !== task.prospect && Date.parse(b.at) === at)) raise('never', 'the owner already has a call at that time');
     else if (s) { const d = new Date(at), h = d.getUTCHours() + d.getUTCMinutes() / 60; if (!s.weekdays.includes(d.getUTCDay()) || h < s.from || h >= s.to) raise('never', `the owner takes calls ${owner.call_hours}`); }
   }
+  if (tool === 'book_call' && market) {
+    const open = store.kv('slots') ?? [], lead = market.all[task.prospect]?.lead, mates = Object.values(market.all).filter(p => p.lead === lead).map(p => p.id);
+    if (!lead) raise('never', 'this person belongs to no account');
+    const have = bookedSlots(store).find(b => mates.includes(b.prospect)); if (have && have.slot !== args.slot) raise('never', `this account already has a call at ${have.slot}`);
+    if (!have && !open.includes(args.slot) && !store.get("SELECT 1 FROM effects WHERE tool='book_call' AND state='started' AND json_extract(args,'$.slot')=?", args.slot)) raise('never', `the open slots are ${open.join(', ') || 'none right now'}`);
+  }
+  if (tool === 'hand_over' && String(args.reason ?? '').trim().length < 10) raise('never', 'R10 a hand-over needs its concrete business reason');
+  if (tool === 'order_pilot') {
+    // Someone who takes a price that was right when we gave it: in a market the owner decides on that order, as an exception.
+    const earlier = !!market && !!task.input?.old_price?.includes(args.price) && !!store.kv('was_prices')?.[`${args.product_id} pilot`]?.includes(args.price);
+    if (earlier) raise('wait', `R4 they accept $${args.price}, which we gave them before the price changed. Does it still hold for them?`);
+    else if (task.input?.old_price) raise('never', 'R4 they are going by an earlier price, and the owner decides whether it still holds');
+    const live = product?.prices[`${args.product_id} pilot`], lead = market?.all[task.prospect]?.lead;
+    if (!lead) raise('never', 'this person belongs to no account');
+    if (!live) raise('never', `there is no pilot price for ${args.product_id}`);
+    else if (args.price !== live && !earlier) raise('never', `R4 the pilot price is ${live} now, not ${args.price}`);
+    if (!args.start_week || !args.request_text) raise('never', 'an order needs start_week and request_text');
+    if (memory.now('work', task.prospect, 'stage')?.value === 'closed') raise('never', 'R9 they have said no since');
+    const open = !approved && store.get("SELECT task FROM approvals WHERE tool='order_pilot' AND state IN ('pending','sending') AND json_extract(args,'$.order_id')=?", args.order_id);
+    if (open && open.task !== task.id) raise('never', 'R9 the owner is already deciding on this pilot; tell them that it is with the owner');
+    else if (open) raise('wait', 'R9 the owner is still deciding on this pilot');
+    if (store.kv('price_unclear') && !approved) raise('wait', `R4 the owner changed something about money that is not yet clear: ${store.kv('price_unclear')}`);
+    if (!store.get("SELECT 1 FROM messages WHERE prospect=? AND direction='in' AND kind!='auto'", task.prospect)) raise('never', 'R9 the customer has not asked for a pilot');
+    if (store.get("SELECT 1 FROM effects WHERE tool='order_pilot' AND state='done' AND json_extract(args,'$.order_id')=?", args.order_id)) raise('never', 'R9 this pilot is already ordered');
+    const said = store.get("SELECT reason FROM approvals WHERE id=? AND state='rejected'", args.key), free = /\b(?:not|n't|no) need (?:for )?(?:my |an |any )?approval/i.test(said?.reason ?? ''); if (said && !free) raise('never', `R9 the owner turned this pilot down: ${said.reason || 'no reason given'}`);
+    // This market's owner decides exceptions only: an order at the price in force goes ahead unless one of their rules asks for approval.
+    if (args.approval_reason && !free) raise('wait', `R9 a rule asks for the owner's approval: ${args.approval_reason}`);
+  }
   if (tool === 'submit_order') {
     const pilot = memory.now('work', task.prospect, 'pilot_id')?.value;
     if (pilot && args.pilot !== pilot) raise('never', `R9 this customer's pilot is ${pilot}`);
@@ -95,6 +156,8 @@ export function checkAction({ action, record, task, owner, product, memory, stor
     raise('wait', 'R9 a pilot order waits for the owner');
     if (memory.now('work', task.prospect, 'pilot')?.value !== 'signed') raise('never', 'R9 there is no signed pilot');
   }
+  // This market's owner approves amounts, not wordings, so a text that would need a look is written again instead.
+  if (market && !approved && tier === 'wait' && ['send_message', 'send_quote'].includes(tool)) return { tier: 'never', why: [...why, 'write it again without that, or use hand_over if only the owner can decide it'] };
   if (tier === 'wait' && approved) return { tier: 'act', why: [...why, 'approved by the owner'] };
   return { tier, why };
 }
