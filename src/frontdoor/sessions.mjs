@@ -214,7 +214,7 @@ export function createDesk({ home, registryRoot, model, check = null, connect, v
     /** Near the end of each market week the lead reviews the goal and makes a forecast. */
     s.review = () => { const n = Math.floor((Date.parse(store.kv('clock')) - Date.parse(start.virtual_now) + 2.6 * 86400000) / (7 * 86400000)); if (n > (store.kv('reviewed') || 0)) { store.kv('reviewed', n); s.op.weekly(n); } };
     /** An order's news may name only the order. We know who asked for it. */
-    s.orderedBy = order => order && store.get('SELECT t.prospect p FROM approvals a JOIN tasks t ON t.id=a.task WHERE a.id=? OR substr(a.id,1,?)=?', `order:${order}`, order.length + 7, `order:${order}@`)?.p;
+    s.orderedBy = order => order && (store.kv(`ordered_by:${order}`) ?? store.get('SELECT t.prospect p FROM approvals a JOIN tasks t ON t.id=a.task WHERE a.id=? OR substr(a.id,1,?)=?', `order:${order}`, order.length + 7, `order:${order}@`)?.p);
     if (factory && !forCheck(id)) {
       s.factory = openFactory({ ...factory, store, run: id, log, stopped: () => !!store.kv('killed') || currentId() !== id,
         // A customer hears that a change is ready. A failed build is for the owner to look at first.
