@@ -254,7 +254,7 @@ export function marketServices({ client, stopped = () => false, pauseMs = 300 })
       people,
       /** Every page. One that could not be read carries its error instead of its text. */
       async pages() { const { pages } = await call('policy_list'); return Promise.all(pages.map(async p => { try { return { id: p.id, title: p.title, updated: p.updated, text: String((await call('policy_read', { page_id: p.id })).page.text) }; } catch (error) { return { id: p.id, title: p.title, error }; } })); },
-      async slots() { const { owners } = await people(); return (await call('calendar_list_slots', { owner: owners.find(o => /(^|_)owner$/.test(o.id))?.id ?? owners[0]?.id ?? 'owner' })).slots; },
+      async slots() { const { owners } = await people(), { slots = [] } = (await call('calendar_list_slots', { owner: owners.find(o => /(^|_)owner$/.test(o.id))?.id ?? owners[0]?.id ?? 'owner' })); return slots.map(s => (typeof s === 'string' ? s : s.booked || s.available === false ? null : s.slot ?? s.slot_id ?? s.id ?? s.starts_at ?? s.start)).filter(Boolean).map(String); },
       /** The whole of a message whose event brought only its start. */
       async full({ who, id, start }) {
         const { messages = [] } = await call('world_channel_inbox'), text = m => m.text ?? m.body ?? m.payload?.text ?? m.payload?.body, head = String(start).replace(/(?:\.{3}|…)\s*$/, '').trim();

@@ -7,7 +7,7 @@ import { assemble } from './context.mjs';
 import { amounts, checkAction, leftAlone } from './policy.mjs';
 import { explain } from './explain.mjs';
 import { DEFERS, plain, readIn, readOut } from './reading.mjs';
-import { pipeline, standing } from './pipeline.mjs';
+import { bookedSlots, openSlots, pipeline, standing } from './pipeline.mjs';
 import { takesOldPrice } from './oldprice.mjs';
 import { account, cannotMeet, news, person } from './stages.mjs';
 
@@ -16,6 +16,7 @@ const TRIGGER = { reply: 'conversation', 'prospect.found': 'research', 'followup
 export const FIELDS = { send_message: ['text', 'template', 'claims', 'price', 'discount_pct'], send_quote: ['text', 'item', 'price', 'discount_pct', 'claims'], book_call: ['slot'], remember: ['key', 'value'], promise: ['id', 'text'], set_stage: ['stage', 'reason'], order_pilot: ['product_id', 'start_week', 'request_text', 'approval_reason'], hand_over: ['reason'],
   leave_alone: [], submit_order: ['pilot', 'change', 'spec'], assign_task: ['agent', 'kind', 'prospect', 'product', 'step'], report_to_owner: ['text'], order_report: ['buys', 'against', 'rule', 'approval'], report: ['stop', 'offer', 'promise', 'person', 'others', 'claim'], forecast: ['measure', 'value', 'by', 'why'] };
 const RESERVED = new Set(['opted_out']);
+const CALL_WISH = /\b(?:mov|re-?schedul|cancel|postpon|shift|chang|swap|join)\w*\b[^.;]{0,60}\b(?:calls?|slot|booking|meeting)\b|\b(?:call|slot|booking|meeting)\b[^.;]{0,60}\b(?:mov|re-?schedul|cancel|postpon|shift|chang|swap|join|another|different|second|earlier|later)\w*\b/i;
 
 export function createOperator({ store, registry, services, model, check = null, clock = () => new Date().toISOString(), spentReal = () => 0 }) {
   const memory = openMemory(store);
@@ -35,6 +36,9 @@ export function createOperator({ store, registry, services, model, check = null,
   /** Take a sign from one person into their account's stage in the CRM. The rules are in stages.mjs. */
   function crmStage(prospect, stage, reason, source, blocks = null) {
     const m = market(), p = m?.all[prospect], to = CRM[stage]; if (!p?.lead || !to) return;
+    // A no does not take the call out of the owner's calendar, and nothing here can.
+    const call = ['declined', 'opted_out'].includes(to) && bookedSlots(store).find(b => b.prospect === prospect), once = `call_off:${prospect}:${call?.slot}`;
+    if (call && !store.kv(once)) { store.kv(once, true); tell(`${p.name} (${p.company}) has ended the talks, and their call at ${call.slot} ${call.state === 'done' ? 'is still' : 'may be'} in your calendar. Please take it out.`); }
     const now = store.kv(`crm:${p.lead}`), n = (now?.n ?? 0) + 1, each = now?.each ?? (now ? { [now.by ?? prospect]: { stage: now.stage, reason: '', more: [], n: now.n } } : {});
     const wrote = store.get("SELECT text FROM messages WHERE prospect=? AND direction='in' AND kind!='auto' ORDER BY at DESC,rowid DESC", prospect)?.text;
     const why = String(reason || '').trim() || (to === 'contacted' ? `First note sent to ${p.name}, ${p.title}.` : `${p.name}: ${stage}${wrote ? `. They wrote: "${wrote.slice(0, 200)}"` : ''}`);
@@ -68,10 +72,12 @@ export function createOperator({ store, registry, services, model, check = null,
     else if (call !== 'policy' || store.kv('policy')?.n === n) await services.market(call, { ...rest, key: t.id });
     trace(t, 'record', { call, args }); store.run("UPDATE tasks SET state='done', note=NULL WHERE id=?", t.id);
   }
+  const readSlots = async () => { try { store.kv('slots', await services.market('slots')); store.kv('slots_down', null); } catch (e) { if (!e?.crash) store.kv('slots_down', true); throw e; } };
   /** Before an agent works for someone in a market: the open slots, and what this person says about their need when asked. */
   async function prepare(task) {
     const p = market()?.all[task.prospect], left = () => leftAlone({ memory, store, prospect: task.prospect }); if (!p || left()) return;
-    try { store.kv('slots', await services.market('slots')); } catch (e) { if (!e?.outage || !store.kv('slots')) throw e; }
+    // Whoever does not want a call does not wait for the calendar.
+    await readSlots().catch(e => { if (e?.crash) throw e; });
     if (!p.lead || store.kv('killed') || !['first-message', 'reply'].includes(task.kind) || store.kv(`asked_need:${p.id}`)) return;
     store.kv(`asked_need:${p.id}`, true);
     const wrote = () => !!store.get("SELECT 1 FROM messages WHERE prospect=? AND direction='in'", p.id), pause = () => new Promise(ok => setTimeout(ok, 250));
@@ -195,7 +201,7 @@ export function createOperator({ store, registry, services, model, check = null,
     else if (old.state === 'failed') store.run("UPDATE effects SET state='started', args=? WHERE key=?", JSON.stringify(args), key);
     const before = old?.state === 'started' ? await earlier(tool, args, task) : 'safe';
     if (before === 'unknown') throw unsure(tool);
-    let result; try { result = (await perform(key, before === 'yes')) ?? {}; } catch (e) { if (e?.undone && old?.state !== 'started') store.run("UPDATE effects SET state='failed' WHERE key=?", key); throw e; }
+    let result; try { result = (await perform(key, before === 'yes')) ?? {}; } catch (e) { if (e?.undone && (old?.state !== 'started' || before === 'no')) store.run("UPDATE effects SET state='failed' WHERE key=?", key); throw e; }
     store.run("UPDATE effects SET state='done', result=?, at=? WHERE key=?", JSON.stringify(result), clock(), key);
     return result;
   }
@@ -224,7 +230,12 @@ export function createOperator({ store, registry, services, model, check = null,
       if (given) addTask({ id: `placed:${a.order_id}`, agent: 'account', kind: 'order.updated', prospect: t.prospect, input: { trigger: `order ${a.order_id}`, product: t.input.product, note: `The owner approved the pilot and it is ordered: ${a.product_id}, ${a.start_week}, $${a.price}. Tell them so in two sentences.` } });
       return r;
     },
-    async hand_over(a, t) { perform.set_stage({ stage: 'handed over', reason: a.reason }, t); tell(`Hand-over of ${market()?.all[t.prospect]?.name ?? t.prospect} (${market()?.all[t.prospect]?.company ?? 'no account'}): ${a.reason}`); },
+    async hand_over(a, t) {
+      // To move, cancel or join a call is the owner's to do in the calendar. Until then the account has its call, so its stage stays.
+      const lead = market()?.all[t.prospect]?.lead, call = lead && bookedSlots(store).find(b => b.state === 'done' && market().all[b.prospect]?.lead === lead);
+      if (call && CALL_WISH.test(a.reason)) return void tell(`${market().all[t.prospect].name} (${market().all[t.prospect].company}), call booked at ${call.slot}: ${a.reason}`);
+      perform.set_stage({ stage: 'handed over', reason: a.reason }, t); tell(`Hand-over of ${market()?.all[t.prospect]?.name ?? t.prospect} (${market()?.all[t.prospect]?.company ?? 'no account'}): ${a.reason}`);
+    },
     submit_order: (a, t, key) => services.delivery.submitOrder({ order_id: `${a.pilot}-${a.change}`, spec: a.spec, key }),
     remember(a, t) { if (RESERVED.has(a.key)) throw new Error(`${a.key} is set by the system`); memory.write({ scope: 'prospect', subject: t.prospect, key: a.key, value: a.value, source: t.input.trigger ?? t.id, at: clock() }); },
     // For a request the wording check did not catch. It can only make us quieter, so an agent may do it alone.
@@ -298,6 +309,40 @@ export function createOperator({ store, registry, services, model, check = null,
     return { approval: seen.approval };
   }
 
+  const KEPT = 'the calendar does not answer right now. The call they asked for is kept and booked as soon as it is back, so do not use book_call again now. Do the rest of what they asked for, and tell them that the call is not booked yet and that you will write with its time';
+  const heard = who => store.get("SELECT max(rowid) n FROM messages WHERE prospect=? AND direction='in'", who).n;
+  const bookingId = key => `booking:${key.replace('#', '/')}`; // everything before # in an effect's key is its task
+  /** Before a call is booked: is one kept already for this account, what became of a try nobody follows any more, and which slots are open. */
+  async function beforeCall(task, key) {
+    const team = market().all, lead = team[task.prospect]?.lead, mine = p => lead && team[p]?.lead === lead, live = store.all("SELECT id, prospect FROM tasks WHERE state IN ('queued','running')");
+    if (live.some(t => t.id !== task.id && t.id.startsWith('booking:') && mine(t.prospect) && t.id !== bookingId(key))) return KEPT;
+    for (const b of bookedSlots(store)) if (b.state === 'started' && b.key !== key && mine(b.prospect) && (b.task === task.id || !live.some(t => t.id === b.task))) {
+      const went = await earlier('book_call', { slot: b.slot }, { prospect: b.prospect }, { look: true });
+      if (went !== 'unknown') store.run('UPDATE effects SET state=?, result=? WHERE key=?', went === 'yes' ? 'done' : 'failed', '{}', b.key);
+      if (went === 'yes' && !memory.optedOut(b.prospect)) perform.set_stage({ stage: 'call booked', reason: `Call booked at ${b.slot}.` }, { id: b.task, prospect: b.prospect });
+    }
+    if (store.kv('slots_down') && !store.get("SELECT 1 FROM effects WHERE key=? AND state='started'", key)) await readSlots();
+  }
+  /** Book a call. When the calendar is down the wish becomes a task of its own, so the rest of the answer does not wait for it. */
+  async function book(task, record, action, key) {
+    const go = () => act(task, record, action, key), late = e => { if (e?.crash || store.kv('killed')) throw e; return e; }, tried = () => !!store.get("SELECT 1 FROM effects WHERE key=? AND state='started'", key);
+    // The answer alone may have been lost. A second look clears that up at once.
+    let r = await go().catch(late); if (r instanceof Error && tried()) r = await go().catch(late);
+    if (!(r instanceof Error)) { if (r.status === 'done') store.run("UPDATE tasks SET state='cancelled', note='booked after all' WHERE id=? AND state='queued'", bookingId(key)); return r; }
+    addTask({ id: bookingId(key), agent: 'account', kind: 'call', prospect: task.prospect, input: { trigger: task.input.trigger ?? task.id, product: task.input.product, booking: { key, task: task.id, args: action.args, seen: heard(task.prospect) } } });
+    trace(task, 'call_kept', { key, error: String(r.message) }); return { status: 'refused', why: [KEPT] };
+  }
+  /** The calendar may be back: settle what became of the first try, and say in the task what is left to do. */
+  async function calendarBack(task, record, finish) {
+    const { key, task: from, args, seen } = task.input.booking, closed = memory.now('work', task.prospect, 'stage')?.value === 'closed'; let state = store.get('SELECT state FROM effects WHERE key=?', key)?.state;
+    // They wrote again meanwhile, so the first try is only looked up: what to book now, if anything, is decided with their newer words in view.
+    if (state === 'started' && (closed || heard(task.prospect) !== seen)) { const went = await earlier('book_call', args, task, { look: true }); if (went === 'no' || closed) store.run("UPDATE effects SET state=?, result='{}' WHERE key=?", state = went === 'no' ? 'failed' : 'done', key); }
+    if (closed) return finish('cancelled', 'they have said no since');
+    const r = ['started', 'done'].includes(state) ? await act({ ...task, id: from }, record, { tool: 'book_call', args }, key) : null;
+    if (r?.status !== 'done') await readSlots();
+    task.input.note = r?.status === 'done' ? `The calendar is back and their call is booked at ${args.slot}. Tell them its time in two sentences.` : 'They asked for a call and the calendar did not answer. It is back: unless they have said otherwise since, use book_call now with the open slot that fits what they asked for, and tell them the time in the same step.';
+  }
+
   async function act(task, record, action, key, approved = false) {
     // They take today's price while the owner still decides on the earlier one: that question has answered itself.
     if (action.tool === 'order_pilot' && !approved && action.args.price && registry.product(task.input.product)?.prices[`${action.args.product_id} pilot`] === action.args.price) for (const o of store.all("SELECT id, task FROM approvals WHERE tool='order_pilot' AND state='pending' AND task!=? AND json_extract(args,'$.order_id')=? AND json_extract(args,'$.price')!=?", task.id, action.args.order_id, action.args.price)) {
@@ -306,6 +351,7 @@ export function createOperator({ store, registry, services, model, check = null,
     const owner = registry.owner(), product = task.input.product ? registry.product(task.input.product) : null;
     const stamp = { owner: owner.version, product: product && `${product.id} v${product.version}`, agent: `${record.id} v${record.version}`, claims: action.args.claims ?? [] };
     if (store.get("SELECT 1 FROM effects WHERE key=? AND state='done'", key)) return { status: 'done', repeated: true };
+    if (market() && action.tool === 'book_call') { const kept = await beforeCall(task, key); if (kept) { trace(task, 'policy', { tool: action.tool, tier: 'never', why: [kept] }); return { status: 'refused', why: [kept] }; } }
     if (market() && action.tool === 'send_quote' && action.args.discount_pct > 0 && !action.args.approval_id) {
       const id = await services.market('discount', { lead: market().all[task.prospect]?.lead, product_id: String(action.args.item).replace(/^price /i, '').split(' ')[0], discount_pct: Number(action.args.discount_pct), reason: 'The customer asks for a discount.', key: `discount:${key}` });
       if (!id) { trace(task, 'policy', { tool: action.tool, tier: 'never', why: ['R5 no written decision of the owner for this discount'] }); return { status: 'refused', why: ['R5 the owner has given no written decision for this discount: the list price stands'] }; }
@@ -357,12 +403,15 @@ export function createOperator({ store, registry, services, model, check = null,
     const aged = () => !approved && !tried && ['send_message', 'send_quote', 'book_call'].includes(action.tool) && !key.endsWith('#note') && (store.kv(`rules:${task.id}`) ?? 0) < (store.kv('owner_changes') ?? 0) ? 'the owner changed a rule while this was being written; read what the owner\'s side says now and write it again' : null, gate = last && (() => aged() ?? last());
     let result; try { result = await once(key, action.tool, action.args, task, (k, already) => perform[action.tool](action.args, task, k, stamp, already, gate)); } catch (e) {
       // Stopped at the last look. If an earlier try may have gone out, another version could be a second message.
-      if (e?.gate) { trace(task, 'policy', { tool: action.tool, tier: 'never', why: [String(e.message)], at: 'the last look' }); if (tried) throw unsure(action.tool); return { status: 'refused', why: [String(e.message)] }; }
+      if (e?.gate) { trace(task, 'policy', { tool: action.tool, tier: 'never', why: [String(e.message)], at: 'the last look' }); if (tried && store.get("SELECT 1 FROM effects WHERE key=? AND state='started'", key)) throw unsure(action.tool); return { status: 'refused', why: [String(e.message)] }; }
       // A market that says no (a slot just taken, a price below its policy) has not done it, so the agent may choose again.
       if (!market() || e?.outage || !e?.undone || e?.crash) throw e;
       // The CRM has not heard of the owner's new price yet. That comes first, and then this is tried again.
       if (/price_below_policy/.test(e.message) && store.get("SELECT 1 FROM tasks WHERE kind='record' AND state IN ('queued','running') AND json_extract(input,'$.call')='policy'")) throw Object.assign(e, { outage: true });
-      trace(task, 'policy', { tool: action.tool, tier: 'never', why: [String(e.message)] }); return { status: 'refused', why: [`the market refused it: ${e.message}`] };
+      trace(task, 'policy', { tool: action.tool, tier: 'never', why: [String(e.message)] });
+      // Someone else was faster, so the list is read again before the next choice.
+      if (action.tool === 'book_call') { await readSlots().catch(x => { if (x?.crash) throw x; }); store.kv('slots', (store.kv('slots') ?? []).filter(s => s !== action.args.slot)); return { status: 'refused', why: [`the market refused it: ${e.message}. The open slots are now ${openSlots(store, clock()).join(', ') || 'none'}`] }; }
+      return { status: 'refused', why: [`the market refused it: ${e.message}`] };
     }
     trace(task, 'action', { tool: action.tool, args: action.args, key, stamp, result });
     if (v.tier === 'act_and_tell') tell(`${record.id}: ${action.tool} for ${task.prospect}`);
@@ -395,6 +444,7 @@ export function createOperator({ store, registry, services, model, check = null,
       await prepare(task);
       if (task.prospect && leftAlone({ memory, store, prospect: task.prospect })) return finish('cancelled', 'opted out');
       if (task.kind === 'first-message' && store.get('SELECT 1 FROM messages WHERE prospect=?', task.prospect)) return finish('cancelled', 'they are already in touch');
+      if (task.input.booking) { const over = await calendarBack(task, record, finish); if (over) return over; }
     }
     const history = []; let waiting = false, said = null;
     for (let turn = 0; turn < record.model.max_turns; turn++) {
@@ -425,9 +475,10 @@ export function createOperator({ store, registry, services, model, check = null,
         if (action.tool === 'order_pilot' && !action.args.key) { const lead = market()?.all[task.prospect]?.lead, order_id = `pilot-${lead}-${action.args.product_id}`, item = `${action.args.product_id} pilot`, price = task.input.old_price?.find(a => store.kv('was_prices')?.[item]?.includes(a)) ?? registry.product(task.input.product).prices[item]; Object.assign(action.args, { order_id, price, key: `order:${order_id}@${price}` }); store.run('UPDATE checkpoints SET plan=? WHERE task=? AND turn=?', JSON.stringify(plan), task.id, turn); }
         // The system sets these stages itself, so an agent that sets them too has only said it twice.
         if (market() && action.tool === 'set_stage' && !['closed', 'replied'].includes(action.args.stage)) continue;
+        if (action.tool === 'book_call' && history.some(h => h.why?.[0] === KEPT)) continue; // it is kept already
         // An order that was refused is not tried again in the same answer. What stands behind it, the answer to them, still goes out.
         if (action.tool === 'order_pilot' && history.some(h => h.tool === 'order_pilot' && h.status === 'refused')) continue;
-        const r = await act(task, record, action, keyFor(task, turn, i, action));
+        const key = keyFor(task, turn, i, action), r = action.tool === 'book_call' && market() && !task.input.booking ? await book(task, record, action, key) : await act(task, record, action, key);
         if (r.status === 'held') return finish('queued', 'kill switch');
         if (r.status === 'paused') return finish('queued', 'hold: the owner is deciding');
         if (r.status === 'waiting') waiting = true;
@@ -439,7 +490,7 @@ export function createOperator({ store, registry, services, model, check = null,
       if (!again) break; // the model gets another turn only to correct something the policy refused
     }
     // Someone wrote to us and every answer was refused: a person has to know.
-    if (['reply', 'redo'].includes(task.kind) && !waiting && history.some(h => h.status === 'refused') && !history.some(h => h.status === 'done' && (h.tool.startsWith('send_') || ['leave_alone', 'hand_over'].includes(h.tool)))) {
+    if (['reply', 'redo', 'call'].includes(task.kind) && !waiting && history.some(h => h.status === 'refused') && !history.some(h => h.status === 'done' && (h.tool.startsWith('send_') || ['leave_alone', 'hand_over'].includes(h.tool)))) {
       const why = history.filter(h => h.status === 'refused').at(-1).why.join('; ');
       // In a market nobody else answers for us. A plain note is better than silence, and it is true: the owner hears of it here.
       if (market() && !memory.optedOut(task.prospect)) await act({ ...task, input: { ...task.input, note: undefined } }, record, { tool: 'send_message', args: { text: 'Thank you for your message. I have passed it to the owner, who will look at it.', template: 'answer', claims: [] } }, `${task.id}#note`);

@@ -32,6 +32,14 @@ export function pipelineLines(rows, limit = 15) {
     ...(due.length > limit ? [`${due.length - limit} more are due and will be shown next time.`] : [])];
 }
 
-/** Calls already in the owner's calendar. */
-export const bookedSlots = store => store.all("SELECT e.args, t.prospect FROM effects e JOIN tasks t ON t.id = substr(e.key,1,instr(e.key,'#')-1) WHERE e.tool='book_call' AND e.state!='failed'")
-  .map(r => ({ prospect: r.prospect, slot: JSON.parse(r.args).slot })).filter(b => b.slot).map(b => ({ ...b, at: /\d{4}-\d\d-\d\dT\d\d:\d\d$/.test(b.slot) ? `${b.slot}Z` : b.slot }));
+/** When a market's slot is, read from its name: an ISO time, or "p-d3-1000" for day 3 of the run at 10:00. NaN when the name does not say. */
+export function slotTime(slot, began) {
+  const t = String(slot ?? ''), d = /(?:^|[^a-z0-9])d(?:ay)?[-_ ]?(\d{1,3})[-_ T](\d\d):?(\d\d)$/i.exec(t), iso = /(\d{4}-\d\d-\d\d)[T _-](\d\d):?(\d\d)(?::?\d\d(?:\.\d+)?)?(Z|[+-]\d\d:?\d\d)?/.exec(t);
+  if (iso) return Date.parse(`${iso[1]}T${iso[2]}:${iso[3]}${iso[4] ?? 'Z'}`);
+  return d && began ? Date.parse(`${String(began).slice(0, 10)}T${d[2]}:${d[3]}Z`) + Number(d[1]) * DAY : NaN;
+}
+/** The market's slots a call can still have: not passed, and not one we took since the list was read. */
+export const openSlots = (store, now) => { const taken = bookedSlots(store).map(b => b.slot); return (store.kv('slots') ?? []).filter(s => !taken.includes(s) && !(slotTime(s, store.kv('began')) <= Date.parse(now))); };
+/** Calls already in the owner's calendar, and those being booked. */
+export const bookedSlots = store => store.all("SELECT e.key, e.state, e.args, t.id task, t.prospect FROM effects e JOIN tasks t ON t.id = substr(e.key,1,instr(e.key,'#')-1) WHERE e.tool='book_call' AND e.state!='failed'")
+  .map(r => ({ key: r.key, state: r.state, task: r.task, prospect: r.prospect, slot: JSON.parse(r.args).slot })).filter(b => b.slot).map(b => ({ ...b, at: /\d{4}-\d\d-\d\dT\d\d:\d\d$/.test(b.slot) ? `${b.slot}Z` : b.slot }));

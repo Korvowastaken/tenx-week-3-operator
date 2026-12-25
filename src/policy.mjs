@@ -1,6 +1,6 @@
 // Every action gets a tier before it runs. The checks here belong to the executor: no agent record can loosen them.
 import { readOut } from './reading.mjs';
-import { KINDS, STAGES, bookedSlots } from './pipeline.mjs';
+import { KINDS, STAGES, bookedSlots, openSlots, slotTime } from './pipeline.mjs';
 import { given, misplaced } from './prices.mjs';
 export { misplaced };
 const STRICT = { act: 0, act_and_tell: 1, wait: 2, never: 3 };
@@ -17,6 +17,8 @@ const bare = text => [...String(text).matchAll(/(\d[\d.,]*)\s*(?:per|for (?:each
 /** Says that a pilot is placed or a call is booked, as a fact. */
 const DONE = { order: /\b(?:pilot|order|request)\b[^.!?]{0,80}?\b(?:is|are|has been|have been|was|'s|now)\s+(?:now |already |all )?(?:placed|ordered|approved|confirmed|in place)\b|\b(?:i have|i've|we have|we've) (?:now |just |already )?(?:placed|ordered|confirmed) (?:your|the|a)\b[^.!?]{0,60}\b(?:pilot|order)\b/i,
   call: /\bcall\b[^.!?]{0,60}?\b(?:is|has been|'s)\s+(?:now |already )?(?:booked|confirmed|set)\b|\b(?:i have|i've|we have|we've) (?:now |just |already )?booked\b/i }, OPEN = /\b(?:not|n't|once|until|when|if|before|after|unless|as soon as|waits?|waiting|with (?:the|our) owner|for (?:the owner's )?approval)\b/i;
+/** Says that a call was moved or cancelled. No tool of ours does that. */
+const MOVED = /\bcall\b[^.!?]{0,60}?\b(?:is|has been|was|'s)\s+(?:now |already )?(?:moved|rescheduled|cancell?ed|postponed)\b|\b(?:i|we)(?: have|'ve)? (?:now |just |already )?(?:moved|rescheduled|cancell?ed|postponed)\b[^.!?]{0,40}\b(?:call|slot|booking|meeting)\b/i;
 const claims = (text, re) => String(text).split(/(?<=[.!?;])\s+|\n+/).some(c => re.test(c) && !OPEN.test(c));
 
 /** Why this person must not hear from us: they asked for that, or someone at their account did and they never wrote to us. */
@@ -55,7 +57,8 @@ export function checkAction({ action, record, task, owner, product, memory, stor
         if (off.length) raise('never', `R4 ${off.join(', ')} is not the price of what this sentence names. Today: ${Object.entries(product.prices).map(([k, v]) => `${k} $${v}${product.per?.[k] ? ` per ${product.per[k]}` : ''}`).join(', ')}. Name the product beside each price`);
         if (tool === 'send_quote' && !amounts(said).includes(Number(args.price))) raise('never', 'R4 the text of a quote has to give the price that is quoted');
         if (!ordered.length && claims(args.text, DONE.order)) raise('never', 'R9 no pilot is placed for them yet, so do not say that it is');
-        if (lead && !bookedSlots(store).some(b => market.all[b.prospect]?.lead === lead) && claims(args.text, DONE.call)) raise('never', 'no call is booked for them yet: use book_call first');
+        if (lead && !bookedSlots(store).some(b => b.state === 'done' && market.all[b.prospect]?.lead === lead) && claims(args.text, DONE.call)) raise('never', 'no call is booked for them yet: use book_call first');
+        if (claims(args.text, MOVED) && !memory.now('prospect', task.prospect, 'call')) raise('never', 'a booked call can only be moved or cancelled by the owner, so do not say that it is: use hand_over, and say that the owner will look at it');
       }
       if (market ? said.split(/(?<=[.!?;])\s+|\n+/).some(c => /\d/.test(c) && foreign(c, product.currency)) : foreign(args.text, product.currency)) raise('never', `R4 ${product.id} is priced in ${product.currency}`);
       if (wrong.length) raise('never', `R4 ${wrong.join(', ')} is not a price in ${product.id} v${product.version}`);
@@ -116,18 +119,20 @@ export function checkAction({ action, record, task, owner, product, memory, stor
     if ((args.discount_pct || 0) > owner.limits.max_discount_pct) raise('never', `R5 ${args.discount_pct}% is above the owner's limit`);
   }
   if (tool === 'book_call') {
-    const s = owner.call_slots, at = Date.parse(/^\d{4}-\d\d-\d\dT\d\d:\d\d$/.test(args.slot) ? `${args.slot}Z` : args.slot);
-    if (Number.isNaN(at)) { if (!args.slot || /\s/.test(args.slot)) raise('never', 'the slot must be a date and time such as 2027-01-05T15:00'); }
+    const s = owner.call_slots, at = market ? slotTime(args.slot, store.kv('began')) : Date.parse(/^\d{4}-\d\d-\d\dT\d\d:\d\d$/.test(args.slot) ? `${args.slot}Z` : args.slot);
+    if (Number.isNaN(at)) { if (!args.slot || (!market && /\s/.test(args.slot))) raise('never', 'the slot must be a date and time such as 2027-01-05T15:00'); }
     else if (at <= Date.parse(now)) raise('never', 'that time has passed');
-    else if (bookedSlots(store).some(b => b.prospect !== task.prospect && Date.parse(b.at) === at)) raise('never', 'the owner already has a call at that time');
+    else if (bookedSlots(store).some(b => b.prospect !== task.prospect && !(market && market.all[b.prospect]?.lead === market.all[task.prospect]?.lead) && Date.parse(b.at) === at)) raise('never', 'the owner already has a call at that time');
     else if (s) { const d = new Date(at), h = d.getUTCHours() + d.getUTCMinutes() / 60; if (!s.weekdays.includes(d.getUTCDay()) || h < s.from || h >= s.to) raise('never', `the owner takes calls ${owner.call_hours}`); }
   }
   if (tool === 'book_call' && market) {
-    const open = store.kv('slots') ?? [], lead = market.all[task.prospect]?.lead, mates = Object.values(market.all).filter(p => p.lead === lead).map(p => p.id);
+    const lead = market.all[task.prospect]?.lead, open = openSlots(store, now);
     if (!lead) raise('never', 'this person belongs to no account');
-    // A call stands for the whole account, unless the one who booked it has opted out or said no since: then a colleague who wants one gets their own.
-    const have = bookedSlots(store).find(b => mates.includes(b.prospect) && (b.prospect === task.prospect || !(memory.optedOut(b.prospect) || memory.now('work', b.prospect, 'stage')?.value === 'closed'))); if (have && have.slot !== args.slot) raise('never', `this account already has a call at ${have.slot}. Book that slot and they are in it`);
-    if (!have && !open.includes(args.slot) && !store.get("SELECT 1 FROM effects WHERE tool='book_call' AND state='started' AND json_extract(args,'$.slot')=?", args.slot)) raise('never', `the open slots are ${open.join(', ') || 'none right now'}`);
+    // One call for each account, which a colleague may join. Once the one who booked it has opted out or said no, a colleague who wants one gets their own.
+    const have = bookedSlots(store).find(b => lead && market.all[b.prospect]?.lead === lead && (b.prospect === task.prospect || !(memory.optedOut(b.prospect) || memory.now('work', b.prospect, 'stage')?.value === 'closed')));
+    if (have && have.slot === args.slot && (have.task === task.id || have.state === 'done')) { /* their own try, or the call they already have */ }
+    else if (have) raise('never', have.state === 'done' ? `this account already has a call at ${have.slot}. Book that slot and they are in it, or tell them its time, but book no other. Use hand_over if they want it moved or cancelled` : `a call at ${have.slot} is being booked for this account: tell them that, and that its time is not confirmed yet`);
+    else if (!open.includes(args.slot)) raise('never', `the open slots are ${open.join(', ') || 'none right now'}`);
   }
   if (tool === 'hand_over' && String(args.reason ?? '').trim().length < 10) raise('never', 'R10 a hand-over needs its concrete business reason');
   if (tool === 'order_pilot') {
