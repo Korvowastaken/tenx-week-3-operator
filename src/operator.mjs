@@ -433,8 +433,10 @@ export function createOperator({ store, registry, services, model, check = null,
     const stands = t => t && (quoted(t, rules) || (!NOTHING.test(t) && !quoted(t, [...wrote, ...ours])));
     // "No order without my approval" forbids nothing once the owner is asked, so it belongs to the other field.
     // The reader may copy only the half that forbids, so the whole sentence is looked at.
-    const asks = t => /\bapprov\w*|\bsign[ -]?off\b|\bpermission\b/i.test(t) && /\b(?:without|unless|until|require\w*|need\w*|first|before)\b/i.test(t), whole = seen.rule && rules.flatMap(r => r.split(/(?<=[.;!?])\s+|\n+/)).flatMap(l => l.split(/,?\s+(?:and|but)\s+(?=[^,.;]*\b(?:approv|sign|permission|need|require))/i)).find(l => flat(l).includes(flat(seen.rule)));
-    if (seen.rule && (asks(seen.rule) || (whole && asks(whole)))) seen = { ...seen, rule: '', approval: seen.approval || seen.rule };
+const asks = t => /\bapprov\w*|\bsign[ -]?off\b|\bpermission\b/i.test(t) && /\b(?:without|unless|until|require\w*|need\w*|first|before)\b/i.test(t);
+    // "No pilots in week-3 and discounts require my approval" are two rules, and the first is a plain no.
+    const clauses = t => t.split(/,?\s+(?:and|but)\s+(?=[^,.;]*\b(?:requires?|needs?|comes?|goes)\b)|[;]\s*/i), whole = seen.rule && rules.flatMap(r => r.split(/(?<=[.;!?])\s+|\n+/)).flatMap(clauses).find(l => flat(l).includes(flat(seen.rule))), said = seen.rule ? (whole ? [whole] : clauses(seen.rule)) : [];
+    if (said.some(asks) && !said.some(c => !asks(c) && /\b(?:no|not|never|none|neither|cannot|can't|don't|closed|blackout|freeze|frozen)\b/i.test(c))) seen = { ...seen, rule: '', approval: seen.approval || seen.rule };
     if (stands(seen.rule) && decided && flat(decided).includes(flat(seen.rule))) return { refuse: `${ONLY}"${decided}"` };
     const then = store.kv(`rules_at:${a.key}`), since = then && rules.filter(r => !then.includes(r)), newer = !!since?.length && quoted(seen.rule, since, 0.5) && !quoted(seen.rule, then);
     if (stands(seen.rule)) return { refuse: `R9 a rule of the owner's side stands against it: "${seen.rule}". Do not tell the customer the rule`, unlessApproved: !newer };
@@ -682,12 +684,16 @@ export function createOperator({ store, registry, services, model, check = null,
         if (action.tool === 'order_pilot' && history.some(h => h.tool === 'order_pilot' && h.status === 'refused' && h.args.product_id === action.args.product_id && h.args.start_week === action.args.start_week)) continue;
         // What was refused stays refused when the answer after it is tried again: that answer rests on it.
         if (!action.refused && market() && action.tool.startsWith('send_')) {
-          const again = why => history.some(h => h.status === 'refused' && h.why[0] === why), text = String(action.args.text ?? '').trim(), end = text.split('\n').at(-1);
+const again = why => history.some(h => h.status === 'refused' && h.why[0] === why); let text = String(action.args.text ?? '').trim(); const end = text.split('\n').at(-1);
+          // A text that was cut off on its way from the model is asked for once more. After that a sentence that only lacks its full stop gets one, and half a sentence is left out.
+          if (end.length > 40 && /[\p{L},]$/u.test(end)) {
+            if (!again(CUT)) action.refused = [CUT];
+            else { const half = /(?:,|\b(?:and|or|but|the|an?|to|of|for|with|in|on|at|by|from|that|which|who|if|when|because|so|as|is|are|was|we|you|your|our|asked|will|can))$/i.test(end), whole = half ? /^[^]*[.!?](?=\s)/.exec(text)?.[0] ?? '' : `${text}.`; if (whole.length < 40) action.refused = [CUT]; else text = whole; }
+          }
           // They have to hear that it is ordered, not only what it costs. The agent is asked for it once, then we say it ourselves.
           const o = did('order_pilot')?.args ?? (task.kind === 'order.updated' && /^Your pilot is ordered/.test(task.input.say ?? '') ? { say: task.input.say } : null);
-          if (o && !saysOrdered(text)) { if (again(SAY_IT)) action.args.text = `${o.say ?? `Your pilot is ordered: start ${o.start_week}, at ${usd(o.price)}.`} ${text}`; else action.refused = [SAY_IT]; }
-          // A text that was cut off on its way from the model. The second time only its whole sentences go out, if there are any.
-          else if (end.length > 40 && /[\p{L},]$/u.test(end)) { if (!again(CUT)) action.refused = [CUT]; else { const whole = /^[^]*[.!?](?=\s)/.exec(text)?.[0]; action.args.text = whole ?? `${text}.`; } }
+          if (!action.refused && o && !saysOrdered(text)) { if (again(SAY_IT)) text = `${o.say ?? `Your pilot is ordered: start ${o.start_week}, at ${usd(o.price)}.`} ${text}`; else action.refused = [SAY_IT]; }
+          if (!action.refused) action.args.text = text;
           if (!action.refused) store.run('UPDATE checkpoints SET plan=? WHERE task=? AND turn=?', JSON.stringify(plan), task.id, turn);
         }
         const key = keyFor(task, turn, i, action), r = action.refused ? { status: 'refused', why: action.refused } : action.tool === 'book_call' && market() && !task.input.booking ? await book(task, record, action, key) : await act(task, record, action, key).then(async r => { if (!action.instead || r.status !== 'refused') return r; const h = await act(task, record, action.instead, `${task.id}#${turn}.${i}`); if (h.status === 'done') { Object.assign(action, action.instead); delete action.instead; } return h; });
