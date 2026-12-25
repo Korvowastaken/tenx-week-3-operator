@@ -513,7 +513,7 @@ export function createOperator({ store, registry, services, model, check = null,
     }
     // A second reader, who did not write the text. Code catches the wordings it knows; this catches the rest. Our own fixed notes need none.
     if (check && ['send_message', 'send_quote'].includes(action.tool) && !approved && !key.endsWith('#note') && (!v.hold || v.hold === 'owner') && v.tier !== 'never') {
-      const seen = await secondLook(task, action, key, product);
+      store.kv(`heard:${key}`, heard(task.prospect)); const seen = await secondLook(task, action, key, product);
       if (seen.stop) { leaveAlone(task.prospect, `${task.input.trigger ?? task.id}, read as "${seen.stop}"`); return { status: 'done', result: { left_alone: true } }; }
       const never = [seen.person && `R15 it suggests we are a person: "${seen.person}"`, seen.others && `R15 it names someone else: "${seen.others}"`].filter(Boolean);
       const wait = [action.tool === 'send_message' && seen.offer && `R5 it offers something: "${seen.offer}"`, seen.promise && `R14 it promises something: "${seen.promise}"`, seen.claim && !store.get("SELECT 1 FROM effects WHERE tool='book_call' AND state='done' AND substr(key,1,instr(key,'#')-1)=?", task.id) && `R16 it accepts a claim: "${seen.claim}"`].filter(Boolean);
@@ -540,10 +540,12 @@ export function createOperator({ store, registry, services, model, check = null,
     }
     const tried = !!store.get("SELECT 1 FROM effects WHERE key=? AND state='started'", key), last = OUTSIDE.has(action.tool) ? gateFor(action, record, task, approved) : null;
     // What was written before the owner's newest rule is written again with it. An order was just read next to the rules, and the plain note has to go out.
-    const aged = () => !approved && !tried && ['send_message', 'send_quote', 'book_call'].includes(action.tool) && !key.endsWith('#note') && (store.kv(`rules:${task.id}`) ?? 0) < (store.kv('owner_changes') ?? 0) ? 'the owner changed a rule while this was being written; read what the owner\'s side says now and write it again' : null, gate = last && (() => aged() ?? last() ?? (basis && JSON.stringify(orderView(task)) !== basis ? 'R9 they or the owner said something new since the order was checked' : null));
+    // A try whose answer was lost keeps its text through a new price, which is looked at below, but not through a new rule.
+    const heardAt = store.kv(`heard:${key}`), more = () => check && market() && heardAt != null && ['send_message', 'send_quote'].includes(action.tool) && heard(task.prospect) !== heardAt ? AGAIN : null;
+    const aged = () => !approved && (!tried || (store.kv(`rules:${task.id}`) ?? 0) < (store.kv('rule_changes') ?? 0)) && ['send_message', 'send_quote', 'book_call'].includes(action.tool) && !key.endsWith('#note') && (store.kv(`rules:${task.id}`) ?? 0) < (store.kv('owner_changes') ?? 0) ? 'the owner changed a rule while this was being written; read what the owner\'s side says now and write it again' : null, gate = last && (() => aged() ?? last() ?? more() ?? (basis && JSON.stringify(orderView(task)) !== basis ? 'R9 they or the owner said something new since the order was checked' : null));
     let result; try { result = await once(key, action.tool, action.args, task, (k, already) => perform[action.tool](action.args, task, k, stamp, already, gate)); } catch (e) {
       // An order that was stopped at the last look is looked at again with what is known now.
-      if (e?.gate && action.tool === 'order_pilot') return actNow(task, record, action, key, approved, decided);
+      if (e?.gate && (action.tool === 'order_pilot' || e.message === AGAIN)) return actNow(task, record, action, key, approved, decided);
       // Stopped at the last look. If an earlier try may have gone out, another version could be a second message.
       if (e?.gate) { trace(task, 'policy', { tool: action.tool, tier: 'never', why: [String(e.message)], at: 'the last look' }); return refused(task, action, key, stamp, [String(e.message)]); }
       // A market that says no (a slot just taken, a price below its policy) has not done it, so the agent may choose again.

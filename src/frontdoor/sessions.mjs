@@ -301,7 +301,7 @@ export function createDesk({ home, registryRoot, model, check = null, connect, v
           // The event is in force from here, for every agent and for whoever checks an order. The pages may say more, and may still show the old price.
           if (!again) s.op.memory.write({ scope: 'business', subject: 'insiders', key: c.from ? `ANNOUNCED BY THE OWNER ${at.slice(0, 10)}, change ${n}, counts from ${c.from.slice(0, 10)} and not before` : `CHANGED BY THE OWNER ${at.slice(0, 10)}, change ${n}, in force now and stronger than anything earlier`, value: `${text}${c.special ? ' (That price is for the cases it names only. The price in the offer stays for everyone else. Someone it names goes to the owner: use hand_over.)' : ''}`, source: `event ${a.event_id}`, at });
           s.op.trace(null, 'owner_changed', { said, min: c.min, size: c.size, from: c.from, unclear: c.unclear });
-          s.store.kv('follow_last', { whole, n }); s.store.kv('owner_changes', n); s.store.kv('follow_up', { id: a.event_id, n, at, text }); if (!s.op.status().killed) await within(s.followUp(), 20000);
+          s.store.kv('follow_last', { whole, n }); s.store.kv('owner_changes', n); if (!again && !said.length && !c.from) s.store.kv('rule_changes', n); s.store.kv('follow_up', { id: a.event_id, n, at, text }); if (!s.op.status().killed) await within(s.followUp(), 20000);
           await within(s.work(), 15000); return say(s.store.kv('price_unclear') ? 'accepted' : 'handled', said.length ? `in force now: ${said.join('; ')}` : c.from ? `kept; in force from ${c.from.slice(0, 10)}` : 'rule kept and in force now');
         }
         if (e.type === 'owner.changed') {
