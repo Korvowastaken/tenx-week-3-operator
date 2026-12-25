@@ -10,7 +10,7 @@ import { openFactory } from '../factory.mjs';
 import { applyChange } from '../change.mjs';
 import { wantsStop } from '../reading.mjs';
 import { amounts } from '../policy.mjs';
-import { fitOwner, freeSize, pilotOf, readMarketChange, readOffer, setPrices, writeOffer } from './market.mjs';
+import { fitOwner, freeSize, pilotOf, postOf, readMarketChange, readOffer, setPrices, writeOffer } from './market.mjs';
 import { parse, stringify } from 'yaml';
 
 const str = { type: 'string' }, obj = (properties, required = []) => ({ type: 'object', properties, required, additionalProperties: true });
@@ -192,6 +192,24 @@ export function createDesk({ home, registryRoot, model, check = null, connect, v
       }
       return n;
     };
+    /** One post on the owner's own page at the start. Another each week only while the last one is expected to earn more than it cost. */
+    s.post = async () => {
+      if (!store.kv('market') || store.kv('killed') || store.kv('no_page')) return;
+      const posts = store.kv('posts') ?? [], last = posts.at(-1), n = (last?.n ?? 0) + 1; if (store.get('SELECT 1 FROM tasks WHERE id=?', `record:publish:${n}`)) return;
+      if (last && (Date.parse(store.kv('clock')) - Date.parse(last.at) < 7 * 86400000 || !(last.revenue > last.spend))) return;
+      const page = await (await link()).market.page?.(), text = page && postOf(s.registry.product('market-offer'), n); if (!text) { store.kv('no_page', true); return; }
+      await s.measure().catch(() => {}); // what the mails alone have earned until now
+      return s.op.record('publish', { channel: page.id, text: text.text, refs: text.refs, n }, null, `publish:${n}`);
+    };
+    /** What the market says our messages and posts have earned so far. Read now and then, for the record and the next post. */
+    s.measure = async () => {
+      if (!store.kv('posts')?.length && !store.get("SELECT 1 FROM messages WHERE direction='out'")) return; const got = await (await link()).market.metrics?.(); if (!got) return;
+      store.kv('metrics', got); s.op.trace(null, 'metrics', { answer: JSON.stringify(got).slice(0, 6000) });
+      const mine = JSON.stringify(got), last = store.kv('posts')?.at(-1); if (!last?.content || !mine.includes(last.content)) return;
+      // The newest figure for the last post wins over what was expected when it went out.
+      const find = o => { if (!o || typeof o !== 'object') return null; if (Object.values(o).includes(last.content)) return o; for (const [k, v] of Object.entries(o)) { if (k === last.content && v && typeof v === 'object') return v; const f = find(v); if (f) return f; } return null; }, row = find(got), num = re => { const k = Object.keys(row ?? {}).find(k => re.test(k) && Number.isFinite(row[k])); return k ? row[k] : null; };
+      const revenue = num(/revenue|value/i), spend = num(/spend|cost/i); if (revenue != null) store.kv('posts', store.kv('posts').map(p => (p.n === last.n ? { ...p, revenue, spend: spend ?? p.spend } : p)));
+    };
     /** Compare the CRM with what we reached there. The market may answer late, so nobody waits for it. */
     s.mend = () => { if (s.op.status().killed) return; s.busy++; link().then(w => w.market.leads()).then(leads => { if (s.op.mendStages(leads)) s.work(); }).catch(e => log('stages', { run: id, error: String(e?.message || e) })).finally(() => { s.busy--; }); };
     /** Read the market's own list of prospects, when it has one. */
@@ -200,7 +218,7 @@ export function createDesk({ home, registryRoot, model, check = null, connect, v
       const got = await list(); const rows = Array.isArray(got) ? got : Object.values(got || {}).find(Array.isArray) || [];
       for (const r of rows) { const who = first(r, ['id', ...WHO]); if (who) s.op.receive({ id: `found:${who}`, type: 'prospect.found', prospect: who, product: s.product(r.product), facts: r }); }
     };
-    s.work = () => { s.busy++; const start = s.starting() ? s.ready() : store.kv('market') ? s.decisions().catch(e => log('decisions', { run: id, error: String(e?.message || e) })) : null; return (start ? start.then(() => s.op.drain(workers)) : s.op.drain(workers)).then(async () => { if (s.op.checkPipeline(`due:${store.kv('clock')}`)) await s.op.drain(workers); }).catch(e => log('work', { run: id, error: String(e?.message || e) })).finally(() => { s.busy--; again(); }); };
+    s.work = () => { s.busy++; const start = s.starting() ? s.ready() : store.kv('market') ? s.decisions().catch(e => log('decisions', { run: id, error: String(e?.message || e) })) : null; return (start ? start.then(() => s.op.drain(workers)) : s.op.drain(workers)).then(async () => { if (s.op.checkPipeline(`due:${store.kv('clock')}`)) await s.op.drain(workers); if (!forCheck(id) && !s.starting() && await s.post().catch(e => log('post', { run: id, error: String(e?.message || e) }))) await s.op.drain(workers); }).catch(e => log('work', { run: id, error: String(e?.message || e) })).finally(() => { s.busy--; again(); }); };
     /** While a service is down no event may come to wake us, so what it holds up is tried again in real time, more slowly each time. */
     let timer = null, pause = retryMs;
     const again = () => {
@@ -328,7 +346,7 @@ export function createDesk({ home, registryRoot, model, check = null, connect, v
         }
         if (['reply', 'followup.due', 'pilot.signed', 'order.updated', 'prospect.found'].includes(e.type) && e.prospect) s.op.receive({ ...e, product: e.product || !s.op.memory.now('work', e.prospect, 'product') ? s.product(e.product) : null });
         else { s.op.receive({ id: e.id, type: 'other', prospect: e.type === 'call.updated' ? e.prospect : null, facts: e.type === 'call.updated' && e.prospect ? e.facts : {}, text: JSON.stringify(a).slice(0, 4000), at: e.at }); if (!forCheck(a.event_id)) { await s.discover().catch(() => {}); if (m) s.mend(); s.op.checkPipeline(`event:${a.event_id}`); } }
-        s.review();
+        s.review(); if (m && !s.op.status().killed && Date.parse(s.store.kv('clock')) - Date.parse(s.store.kv('measured') ?? 0) >= 43200000) { s.store.kv('measured', s.store.kv('clock')); s.busy++; s.measure().catch(x => log('metrics', { error: String(x?.message || x) })).finally(() => { s.busy--; }); }
         if (s.op.status().killed) return say('deferred', 'stopped by the kill switch; kept for when the owner resumes');
         // The caller waits for this person's work, not for everyone else's.
         const all = s.work().then(() => true), mine = async () => { while (unfinished(s, e.prospect)) await new Promise(ok => setTimeout(ok, 50)); };

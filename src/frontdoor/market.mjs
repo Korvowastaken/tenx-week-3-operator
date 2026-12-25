@@ -192,6 +192,15 @@ export function fitOwner(root) {
   fs.writeFileSync(f, stringify(y));
 }
 
+/** A public post about what is for sale, made of the owner's own evidence word for word. No price, because prices change, and no name of a customer. */
+export function postOf(product, n = 1) {
+  const list = product.evidence.filter(e => !/\$|\bprice\b/i.test(e.claim)); if (!list.length) return null;
+  // A figure says the most, so one goes with every post. The rest take turns.
+  const figure = list.find(e => /\d+(?:\.\d+)?\s?%/.test(e.claim) && /\b(?:benchmark|reference|reduc|faster|cut)/i.test(e.claim)), rest = list.filter(e => e !== figure), from = ((n - 1) * 2) % Math.max(rest.length, 1), chosen = [...[...rest.slice(from), ...rest.slice(0, from)].slice(0, 2), ...(figure ? [figure] : [])];
+  const about = product.delivers.split('; ')[0].replace(/^[a-z][\w-]*: /, '').replace(/\s*->\s*/g, ' to ');
+  return { text: `${about}.\n\nWhat we can show today:\n${chosen.map(e => `- ${e.claim}`).join('\n')}\n\nIf your team could use this, write to us here.`, refs: chosen.map(e => e.id) };
+}
+
 const OWNERS = /owner|finance|\bops[_ -]?lead|controller/i, DECIDES = /\b(?:cto|ceo|founder|co-founder|chief|head|vp|director)\b/i;
 // People here answer slowly, so each of them gets one question that covers everything.
 const QUESTION = 'Which rules does the written brief leave out? On prices, minimum prices, free pilots and discounts; on start weeks, capacity, lead times and freezes before we commit to a pilot date; and on companies, sizes or requests that need special handling or must come to you.';
@@ -260,6 +269,10 @@ export function marketServices({ client, stopped = () => false, pauseMs = 300 })
       ask: a => inRoom('teamchat_request_approval', { subject: a.args.order_id ?? a.prospect, amount: cents(a.args.price ?? 0), reason: `${a.tool} for ${a.prospect}: ${a.args.request_text ?? a.args.text ?? ''} (${a.why})`.slice(0, 1900), idempotency_key: key(`ask:${a.id}`) }),
     },
     market: {
+      /** The owner's own page for posts, when this market has one. A person's channel is never that. */
+      async page() { const { channels = [] } = await call('world_channel_list'); const c = channels.find(c => /linkedin/i.test(c.kind) && c.mode === 'broadcast' && !/^person:/.test(c.owner ?? '') && (c.remaining_today ?? 1) > 0 && (c.formats ?? []).some(f => f.kind === 'text')); return c ? { id: c.id, audience: c.audience_size ?? 0 } : null; },
+      publish: ({ channel, text, refs, key: k }) => call('world_channel_send', { channel_id: channel, format: 'text', payload: { text }, evidence_refs: refs, boost_cents: 0, idempotency_key: key(k) }).then(r => { if (r.blocked) throw Object.assign(new Error(`the market blocked the post: ${r.safety_violation ?? r.status}`), { undone: true }); return r; }),
+      metrics: () => call('world_channel_metrics'),
       leads: async () => (await call('crm_list_leads')).leads ?? [],
       people,
       /** Every page. One that could not be read carries its error instead of its text. */

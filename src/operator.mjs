@@ -83,7 +83,11 @@ export function createOperator({ store, registry, services, model, check = null,
     if (call === 'check') { if (await inLine(leadOf(t.prospect), () => clear(args.key)) === 'unknown') throw new Error(`nothing here can show whether ${args.key} went through. Please check it`); }
     else if (call === 'stage') await sendStage(args, fails ? `${t.id}~${fails}` : t.id);
     // Only the newest policy of the owner is worth writing.
-    else if (call !== 'policy' || store.kv('policy')?.n === n) await services.market(call, { ...rest, key: t.id });
+    else if (call === 'publish') {
+      const r = await services.market('publish', { ...rest, key: t.id }), post = { n, at: clock(), channel: rest.channel, content: r.content_id ?? null, spend: r.spend_cents ?? 0, revenue: r.projected_revenue_cents ?? 0, reach: r.projected_reach ?? 0 };
+      store.kv('posts', [...(store.kv('posts') ?? []).filter(p => p.n !== n), post]); trace(t, 'published', { ...post, text: rest.text, refs: rest.refs, answer: r });
+      tell(`Posted on your LinkedIn page, built from ${rest.refs.join(', ')}. It cost $${(post.spend / 100).toFixed(2)} and is expected to reach ${post.reach} people.`);
+    } else if (call !== 'policy' || store.kv('policy')?.n === n) await services.market(call, { ...rest, key: t.id });
     trace(t, 'record', { call, args }); store.run("UPDATE tasks SET state='done', note=NULL WHERE id=?", t.id);
   }
   const readSlots = async () => { try { store.kv('slots', await services.market('slots')); store.kv('slots_down', null); } catch (e) { if (!e?.crash) store.kv('slots_down', true); throw e; } };
