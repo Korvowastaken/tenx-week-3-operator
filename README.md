@@ -18,7 +18,7 @@ Node 22 or later. `npm install`, then:
 | `npm start` | the front door Sim Hours calls (`operator` contract 1), on port 8790 |
 | `npm run owner -- list` | what waits for the owner. Also `status`, `approve <id>`, `reject <id> <why>`, `price <product> <item> <new price>`, `stop`, `resume` |
 
-Two secrets, both read from files outside the repository: `OPENROUTER_KEY_FILE` (named in `.env`) and `OPERATOR_SECRET_FILE` (default `~/.secrets/operator-signing-secret`).
+Secrets are read from files outside the repository: `OPENROUTER_KEY_FILE` (named in `.env`), `OPENROUTER_BACKUP_KEY_FILE` (optional; the service switches to it when the first key has no credit left) and `OPERATOR_SECRET_FILE` (default `~/.secrets/operator-signing-secret`).
 
 ## Where things are
 

@@ -6,7 +6,7 @@ import { createDesk } from './frontdoor/sessions.mjs';
 import { worldClient, bind, worldServices } from './frontdoor/world.mjs';
 import { isMarket, marketServices } from './frontdoor/market.mjs';
 import { factoryClient } from './factory.mjs';
-import { openRouterModel, modelConfig } from './llm.mjs';
+import { keyFromFile, openRouterModel, modelConfig } from './llm.mjs';
 
 const ROOT = path.join(import.meta.dirname, '..');
 try { process.loadEnvFile(path.join(ROOT, '.env')); } catch { /* the environment may already hold it */ }
@@ -26,12 +26,14 @@ async function connect({ world, dir, stopped }) {
   log('world', { tools: tools.map(t => t.name), bound: Object.fromEntries(Object.entries(bound).map(([k, b]) => [k, b.tool.name])) });
   return worldServices({ client, bound, log });
 }
+// The backup key is for the service alone, so that rehearsals and evals cannot use it up.
+const backupKey = () => { try { return process.env.OPENROUTER_BACKUP_KEY_FILE ? keyFromFile(process.env.OPENROUTER_BACKUP_KEY_FILE) || null : null; } catch (e) { log('key', { error: 'the backup key could not be read' }); return null; } };
 // The scripted model is for rehearsals that cost nothing.
-const model = process.env.OPERATOR_MODEL === 'scripted' ? (await import('../market/scripted.mjs')).scripted : openRouterModel(modelConfig());
+const model = process.env.OPERATOR_MODEL === 'scripted' ? (await import('../market/scripted.mjs')).scripted : openRouterModel({ ...modelConfig(), backup: backupKey(), onSwitch: why => log('key', { now: 'backup', why }) });
 // The owner's real delivery harness: off unless OPERATOR_FACTORY_FILE names a file { url, secret_file, world, max_orders }.
 const ownHarness = file => { if (!file) return null; const f = JSON.parse(fs.readFileSync(file, 'utf8')); return { client: factoryClient({ url: f.url, secret: fs.readFileSync(f.secret_file, 'utf8').split('\n')[0].trim() }), world: f.world, maxOrders: f.max_orders ?? 1 }; };
 const factory = ownHarness(process.env.OPERATOR_FACTORY_FILE);
 const desk = createDesk({ factory, check: process.env.OPERATOR_MODEL === 'scripted' ? null : model, home, registryRoot: path.join(ROOT, 'registry'), model, sync: process.env.OPERATOR_SYNC || 'FULL', connect, log });
 const server = await startServer({ desk, secrets, port: Number(process.env.PORT ?? 8790), log });
-log('started', { port: server.address().port, own_harness: !!factory, pid: process.pid });
+log('started', { backup_key: !!backupKey(), port: server.address().port, own_harness: !!factory, pid: process.pid });
 for (const s of ['SIGTERM', 'SIGINT']) process.on(s, () => { server.close(); setTimeout(() => process.exit(0), 200); });
