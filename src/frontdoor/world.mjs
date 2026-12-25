@@ -40,7 +40,7 @@ export function worldClient({ url, token, fetchImpl = fetch, timeoutMs = 30000 }
     if (!r.ok) throw failure(`world ${method}: HTTP ${r.status}`, byStatus(r.status));
     if (note) return null;
     const text = await r.text().catch(lost);
-    const msg = (r.headers.get('content-type') || '').includes('event-stream') ? text.split('\n').filter(l => l.startsWith('data:')).map(l => { try { return JSON.parse(l.slice(5)); } catch { return null; } }).find(m => m && ('result' in m || 'error' in m)) : JSON.parse(text);
+    const msg = (r.headers.get('content-type') || '').includes('event-stream') ? text.split('\n').filter(l => l.startsWith('data:')).map(l => { try { return JSON.parse(l.slice(5)); } catch { return null; } }).find(m => m && ('result' in m || 'error' in m)) : (() => { try { return JSON.parse(text); } catch { return null; } })(); // what nobody can read is a lost answer
     if (!msg || msg.error) throw failure(`world ${method}: ${String(msg?.error?.message ?? 'no answer').slice(0, 200)}`, msg ? byText(JSON.stringify(msg.error)) : { outage: true, undone: false });
     return msg.result;
   }

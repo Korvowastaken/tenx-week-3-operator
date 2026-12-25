@@ -31,7 +31,7 @@ export function assemble({ record, task, registry, memory, store, now = new Date
     forecast: () => ({ v: 'memory', lines: memory.list('work', 'forecast').slice(-8).map(e => `${e.key}: ${e.value}`) }),
     promises: () => who && { v: 'memory', lines: memory.list('work', who).filter(e => e.key.startsWith('promise:')).map(e => `Promised ${e.at.slice(0, 10)}: ${e.value}`) },
     prospect: () => who && { v: 'memory', lines: memory.list('prospect', who).map(e => `${e.key}: ${e.value} (${e.source}, ${e.at.slice(0, 10)})`) },
-    thread: () => who && { v: 'messages', lines: store.all('SELECT direction,text,at FROM messages WHERE prospect=? ORDER BY at,rowid', who).map(m => m.direction === 'in' ? `They wrote ${m.at.slice(0, 10)}: ${quote(m.text)}` : `We wrote ${m.at.slice(0, 10)}: ${m.text}`) },
+    thread: () => who && { v: 'messages', lines: store.all('SELECT direction,text,at FROM messages WHERE prospect=? ORDER BY at,rowid', who).map(m => m.direction === 'in' ? `They wrote ${m.at.slice(0, 10)}: ${quote(m.text)}` : `We wrote ${m.at.slice(0, 10)}${m.direction === 'maybe' ? ' (it may not have reached them)' : ''}: ${m.text}`) },
   };
   let left = record.context.budget_tokens;
   const parts = [];

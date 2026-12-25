@@ -128,6 +128,7 @@ export function checkAction({ action, record, task, owner, product, memory, stor
   if (tool === 'book_call' && market) {
     const lead = market.all[task.prospect]?.lead, open = openSlots(store, now);
     if (!lead) raise('never', 'this person belongs to no account');
+    if (memory.now('work', task.prospect, 'stage')?.value === 'closed') raise('never', 'they have said no since');
     // One call for each account, which a colleague may join. Once the one who booked it has opted out or said no, a colleague who wants one gets their own.
     const have = bookedSlots(store).find(b => lead && market.all[b.prospect]?.lead === lead && (b.prospect === task.prospect || !(memory.optedOut(b.prospect) || memory.now('work', b.prospect, 'stage')?.value === 'closed')));
     if (have && have.slot === args.slot && (have.task === task.id || have.state === 'done')) { /* their own try, or the call they already have */ }

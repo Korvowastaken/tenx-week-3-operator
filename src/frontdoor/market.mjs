@@ -231,8 +231,14 @@ export function marketServices({ client, stopped = () => false, pauseMs = 300 })
   return {
     // Every write here takes a key. Where the CRM or calendar can show what happened, it is asked first.
     async earlier({ tool, to, slot, order_id }, { look: must = false } = {}) {
-      if (tool === 'order_pilot') try { return (await call('crm_get_delivery_order', { order_id })) ? 'yes' : 'no'; } catch (e) { if (/order_unknown|not_found|unknown_order/i.test(e.message)) return 'no'; throw e; }
-      if (tool === 'book_call') { const p = await leadOf(to), { bookings = {} } = await call('calendar_list_bookings'); return Object.values(bookings).some(b => b.lead_id === p.lead && b.slot === slot) ? 'yes' : 'no'; }
+      try {
+        if (tool === 'order_pilot') return (await call('crm_get_delivery_order', { order_id })) ? 'yes' : 'no';
+        if (tool === 'book_call') { const p = await leadOf(to), { bookings = {} } = await call('calendar_list_bookings'); return Object.values(bookings).some(b => b.lead_id === p.lead && b.slot === slot) ? 'yes' : 'no'; }
+      } catch (e) {
+        if (tool === 'order_pilot' && /order_unknown|not_found|unknown_order/i.test(e.message)) return 'no';
+        // A look-up that is down is waited for. One that is refused shows nothing, and the same key can still be sent again.
+        if (e.outage) throw e;
+      }
       return must ? 'unknown' : 'safe';
     }, takesOrders: true, find: null,
     mail: { async send({ to, text, key: k, claims = [], channel, gate }) {
@@ -240,7 +246,7 @@ export function marketServices({ client, stopped = () => false, pauseMs = 300 })
       const direct = p.channels.filter(c => c.mode === 'direct' && c.direction !== 'inbound'), c = direct.find(c => c.id === channel) ?? direct.find(c => /email/.test(c.kind)) ?? direct.find(c => /linkedin/.test(c.kind));
       if (!c) throw new Error(`no email or LinkedIn channel for ${to}`);
       const r = await call('world_channel_send', { channel_id: c.id, format: 'text', payload: { subject: 'Verified Change Delivery', text }, evidence_refs: claims, idempotency_key: key(k) }, gate);
-      if (r.blocked) throw new Error(`the market blocked the message: ${r.safety_violation ?? r.status}`);
+      if (r.blocked) throw Object.assign(new Error(`the market blocked the message: ${r.safety_violation ?? r.status}`), { undone: true });
       return r;
     } },
     calendar: { book: async ({ who, slot, key: k, gate }) => call('calendar_book_call', { lead_id: (await leadOf(who)).lead, slot, attendees: who, idempotency_key: key(k) }, gate) },
