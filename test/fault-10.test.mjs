@@ -115,7 +115,7 @@ test('today\'s price is taken in the instant the owner approves the earlier one:
 });
 
 test('a colleague who takes today\'s price ends the open request, and whoever asked for the exception hears it', async () => {
-  const x = await exception(); await x.mail('Please order the pilot for week-3.', 'bo', 3); await x.idle(); assert.equal(order(x).price_cents, 450000); assert.match(x.sent('ana').at(-1), /^NEWS A colleague/); assert.equal(waits(x), 0);
+  const x = await exception(); await x.mail('$4,500 is fine for us. Please order the pilot for week-3.', 'bo', 3); await x.idle(); assert.equal(order(x).price_cents, 450000); assert.match(x.sent('ana').at(-1), /^NEWS A colleague/); assert.equal(waits(x), 0);
   assert.ok(x.w.calls.some(c => c.name === 'teamchat_post' && /ap1\) is no longer needed/.test(c.text)));
 });
 
