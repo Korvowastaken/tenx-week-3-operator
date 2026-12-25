@@ -4,6 +4,7 @@ import path from 'node:path';
 import { startServer } from './frontdoor/server.mjs';
 import { createDesk } from './frontdoor/sessions.mjs';
 import { worldClient, bind, worldServices } from './frontdoor/world.mjs';
+import { isMarket, marketServices } from './frontdoor/market.mjs';
 import { factoryClient } from './factory.mjs';
 import { openRouterModel, modelConfig } from './llm.mjs';
 
@@ -15,11 +16,12 @@ export const log = (event, d = {}) => fs.appendFileSync(path.join(home, 'frontdo
 const secretFile = process.env.OPERATOR_SECRET_FILE || path.join(process.env.HOME, '.secrets', 'operator-signing-secret');
 const secrets = () => { try { return fs.readFileSync(secretFile, 'utf8').split('\n').map(s => s.trim()).filter(Boolean); } catch { return []; } };
 
-async function connect({ world, dir }) {
+async function connect({ world, dir, stopped }) {
   if (!world?.mcp_url) throw new Error('the session has no world address');
   const name = ['operator_token', 'agent_token', 'app_token', 'token', ...Object.keys(world).filter(k => /token/i.test(k))].find(k => typeof world[k] === 'string');
-  const client = await worldClient({ url: world.mcp_url, token: name && world[name] }).connect();
+  const client = await worldClient({ url: world.mcp_url, token: name && world[name], timeoutMs: 100000 }).connect();
   const tools = await client.tools(); fs.writeFileSync(path.join(dir, 'tools.json'), JSON.stringify(tools, null, 1));
+  if (isMarket(tools)) { log('world', { market: true, tools: tools.length }); return marketServices({ client, stopped }); }
   const file = path.join(ROOT, 'config', 'world-map.json'), bound = bind(tools, fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')) : {});
   log('world', { tools: tools.map(t => t.name), bound: Object.fromEntries(Object.entries(bound).map(([k, b]) => [k, b.tool.name])) });
   return worldServices({ client, bound, log });
