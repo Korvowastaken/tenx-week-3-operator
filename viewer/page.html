@@ -194,7 +194,7 @@ const options = () => { const v = R?.id; $('#run').innerHTML = RUNS.map(r => `<o
 /** Show another run. */
 async function pick(id, to) { opened.clear(); born.clear(); page = {}; learned = null; const r = RUNS.find(r => r.id === id); if (!r) return; $('#run').dataset.name = r.name; R = r.data ?? await get(id); if (!R) return; R.id = id; options(); if (offer?.id === id) offer = null; if (to) go(to); else if (view === 'live' && !R.now) go('month'); else draw(); }
 const get = id => fetch(`/api/run?id=${encodeURIComponent(id)}`).then(r => r.ok ? r.json() : null).catch(() => null);
-if (typeof DATA !== 'undefined') { RUNS = DATA.map((d, i) => ({ id: `${i}`, name: d.name.replace(/^(\d+)-/, (_, n) => `Run ${+n}: `).replaceAll('-', ' '), data: d })); $('#run').dataset.name = RUNS[0].name; R = RUNS[0].data; R.id = '0'; options(); route(); }
+if (typeof DATA !== 'undefined') { RUNS = DATA.map((d, i) => ({ id: `${i}`, name: d.name.replace(/^(\d+)-/, (_, n) => `Local run ${+n}: `).replaceAll('-', ' '), data: d })); $('#run').dataset.name = RUNS[0].name; R = RUNS[0].data; R.id = '0'; options(); route(); }
 else {
   $('#tab-live').hidden = false; let busy = false, again = false; const link = (t, x) => { $('#link').textContent = t; };
   // One read at a time. A change that comes during a read causes one more.
