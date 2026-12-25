@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { startViewer } from '../viewer/server.mjs';
+import { sessionNames } from '../viewer/names.mjs';
 import { openStore } from '../src/store.mjs';
 import { openRegistry } from '../src/registry.mjs';
 import { createOperator } from '../src/operator.mjs';
@@ -24,4 +25,11 @@ test('a session is found, updates while an agent works, and is read only', async
   assert.deepEqual(r.events.map(e => e.title), ['Noor wrote', 'Conversation agent answered']); assert.equal(r.events[1].reason, 'Answer plainly.'); assert.equal(r.customers[0].company, 'Blue Kite'); assert.equal(r.now.running.length, 0);
   assert.ok(heard.join('').split('event: changed').length > 2, 'the page is told of each change');
   assert.equal((await fetch(`${url}/`, { method: 'POST' })).status, 405); assert.equal((await fetch(`${url}/api/run?id=../../etc`)).status, 404);
+});
+
+test('Sim Hours sessions are named by what they are and in the order they were started', () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'names-')), add = (id, start, minute) => { const d = path.join(home, 'sessions', id), f = path.join(d, 'session.json'); fs.mkdirSync(d, { recursive: true }); fs.writeFileSync(f, JSON.stringify(start)); fs.utimesSync(f, new Date(2027, 0, 1, 9, minute), new Date(2027, 0, 1, 9, minute)); };
+  add('zz', { brief: 'Rehearse the tools.', goal: { measure: 'Practice pass.' } }, 1); add('aa', { brief: 'Rehearse the tools.' }, 5); add('bb', { brief: 'Sell for four weeks. Practice makes perfect.', goal: { measure: 'End states.' } }, 3); add('check-1', {}, 2);
+  assert.deepEqual(Object.fromEntries(sessionNames(home)), { zz: 'Practice run 1', bb: 'Graded run 1', aa: 'Practice run 2' });
+  fs.writeFileSync(path.join(home, 'run-kinds.json'), '{"aa":"graded"}'); assert.equal(sessionNames(home).get('aa'), 'Graded run 2');
 });
