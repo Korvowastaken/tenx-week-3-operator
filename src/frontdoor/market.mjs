@@ -275,7 +275,11 @@ export function marketServices({ client, stopped = () => false, pauseMs = 300 })
       ask: async (who, text, gate, limitMs) => (await question(who, text, gate, limitMs)).reply,
       question: p => (p.lead ? NEED : QUESTION),
       // Records in the CRM. Each is written under a fixed key, so a repeat changes nothing.
-      stage: ({ lead, stage, reason, key: k }) => call('crm_upsert_lead', { lead_id: lead, stage, reason: reason.slice(0, 1900), idempotency_key: key(k) }),
+      async stage({ lead, stage, reason, key: k }) {
+        // An order moves the account by itself, and the CRM refuses to be told so again.
+        if (stage === 'pilot_ordered') { const now = await call('crm_get_lead', { lead_id: lead }).catch(e => { if (e?.outage) throw e; return null; }); if ((now?.lead?.stage ?? now?.stage) === stage) return { ok: true, found: stage }; }
+        return call('crm_upsert_lead', { lead_id: lead, stage, reason: reason.slice(0, 1900), idempotency_key: key(k) });
+      },
       opt_out: ({ person, reason, key: k }) => call('crm_record_opt_out', { person_id: person, reason: reason.slice(0, 1900), idempotency_key: key(k) }),
       inbound: ({ lead, person, note, key: k }) => call('crm_record_inbound_contact', { lead_id: lead, person_id: person, note: note.slice(0, 1900), idempotency_key: key(k) }),
       quote: ({ lead, product_id, price, discount_pct = 0, approval_id = '', key: k, gate }) => call('crm_create_quote', { lead_id: lead, product_id, price_cents: cents(price), discount_pct, approval_id, idempotency_key: key(k) }, gate),
