@@ -277,6 +277,8 @@ export function createOperator({ store, registry, services, model, check = null,
       const given = store.get("SELECT 1 FROM approvals WHERE id=? AND state='sending'", key) ? store.kv(`theirs:${key}`) : null;
       const gone = gaveUp(t.prospect), r = placed ? { found: 'already placed' } : await services.delivery.submitOrder({ ...a, gate, who: t.prospect, spec: a.request_text, approval_id: given, key });
       perform.set_stage({ stage: 'pilot', reason: `Pilot ${a.order_id} ordered at $${a.price}, start ${a.start_week}${given ? ', approved by the owner' : ', at the price in force'}.` }, t);
+      store.kv(`ordered_by:${a.order_id}`, t.prospect);
+      if (placed && gone) store.kv(`too_late:${key}`, heard(t.prospect)); // until they write again
       if (placed && gone) tell(`Pilot ${a.order_id} was already placed at $${a.price} when ${t.prospect} said no. Its answer came late. Please decide whether it is taken back.`);
       // Placed at once, the agent tells them in the same step. After a wait, they still have to hear it.
       if (given) addTask({ id: `placed:${a.order_id}`, agent: 'account', kind: 'order.updated', prospect: t.prospect, input: { trigger: `order ${a.order_id}`, product: t.input.product, note: `The owner approved the pilot and it is ordered: ${a.product_id}, ${a.start_week}, $${a.price}. Tell them so in two sentences.`, say: `Your pilot is ordered: start ${a.start_week}, at ${usd(a.price)}.` } });
@@ -460,8 +462,10 @@ export function createOperator({ store, registry, services, model, check = null,
     const late = market() && !text && gaveUp(task.prospect) && !store.get("SELECT 1 FROM approvals WHERE id=? AND state='sending'", key), result = await perform[action.tool](action.args, task, key, stamp, true);
     store.run("UPDATE effects SET state='done', result=?, at=? WHERE key=?", JSON.stringify(result), clock(), key);
     // What was planned behind it would press on past their no.
-    return late ? { status: 'refused', why: [`${action.tool} had gone through before they said no. The owner has to take it back. If you write, say only that`] } : { status: 'done', result };
+    return late ? { status: 'refused', why: [TOO_LATE(action.tool)] } : { status: 'done', result };
   }
+  const TOO_LATE = tool => `${tool} had gone through before they said no. The owner has to take it back. If you write, say only that`;
+  const AGAIN = 'they wrote again while this was being checked';
   const OPEN_DOUBT = 'an earlier try may have gone through and nothing shows it yet. Say that you have passed it on and that they will hear, not that it is done or not done';
   /** Orders and bookings of one account go one by one, and one without an answer is cleared up before the next. */
   async function act(task, record, action, key, approved = false, decided = '') {
@@ -491,7 +495,7 @@ export function createOperator({ store, registry, services, model, check = null,
     const owner = registry.owner(), product = task.input.product ? registry.product(task.input.product) : null;
     const stamp = { owner: owner.version, product: product && `${product.id} v${product.version}`, agent: `${record.id} v${record.version}`, claims: action.args.claims ?? [] };
     // The same pilot for another week is not the order that was placed.
-    const did = store.get("SELECT args FROM effects WHERE key=? AND state='done'", key); if (did && (action.tool !== 'order_pilot' || JSON.parse(did.args).start_week === action.args.start_week)) return { status: 'done', repeated: true };
+    const did = store.get("SELECT args FROM effects WHERE key=? AND state='done'", key); if (did && (action.tool !== 'order_pilot' || JSON.parse(did.args).start_week === action.args.start_week)) return market() && ['order_pilot', 'book_call'].includes(action.tool) && (gaveUp(task.prospect) || store.kv(`too_late:${key}`) === heard(task.prospect)) ? { status: 'refused', why: [TOO_LATE(action.tool)] } : { status: 'done', repeated: true };
     if (market() && action.tool === 'book_call') { const kept = await beforeCall(task, key); if (kept) { trace(task, 'policy', { tool: action.tool, tier: 'never', why: [kept] }); return { status: 'refused', why: [kept] }; } }
     if (market() && action.tool === 'send_quote' && action.args.discount_pct > 0 && !action.args.approval_id) {
       const id = await services.market('discount', { lead: market().all[task.prospect]?.lead, product_id: String(action.args.item).replace(/^price /i, '').split(' ')[0], discount_pct: Number(action.args.discount_pct), reason: 'The customer asks for a discount.', key: `discount:${key}` });
