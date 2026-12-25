@@ -108,7 +108,7 @@ test('a rule on the owner\'s written pages that the agent does not mention sends
 test('someone who took the order back and then wants it after all is not left waiting for ever', async () => {
   const x = await setup({ owner: 'Every pilot needs my approval.', look: t => ({ ...reader(t), approval: 'Every pilot needs my approval' }) });
   await x.talk('Please order the pilot for week-3.'); await x.talk('Hold on, do not order it.', 'ana', 2); x.w.approvals.ap1.status = 'approved'; await x.deliver('tick', {}, 3); await x.idle(); assert.deepEqual(x.w.orders, {}, 'the approval came after their no'); assert.equal(x.sent().length, 2, 'their no was answered once and they are not asked again');
-  await x.talk('Sorted out here. Please order it now.', 'ana', 4); await x.deliver('tick', {}, 5); await x.idle(); assert.equal(x.order()?.approval_id, 'ap1');
+  await x.talk('Sorted out here. Please order it now.', 'ana', 4); assert.deepEqual(x.w.orders, {}, 'the old yes does not count for the new request'); x.w.approvals.ap2.status = 'approved'; await x.deliver('tick', {}, 5); await x.idle(); assert.equal(x.order()?.approval_id, 'ap2');
 });
 
 test('a colleague\'s words count: they can confirm a pilot, and they can stop one', async () => {
