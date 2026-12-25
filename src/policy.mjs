@@ -125,7 +125,8 @@ export function checkAction({ action, record, task, owner, product, memory, stor
   if (tool === 'book_call' && market) {
     const open = store.kv('slots') ?? [], lead = market.all[task.prospect]?.lead, mates = Object.values(market.all).filter(p => p.lead === lead).map(p => p.id);
     if (!lead) raise('never', 'this person belongs to no account');
-    const have = bookedSlots(store).find(b => mates.includes(b.prospect)); if (have && have.slot !== args.slot) raise('never', `this account already has a call at ${have.slot}`);
+    // A call stands for the whole account, unless the one who booked it has opted out or said no since: then a colleague who wants one gets their own.
+    const have = bookedSlots(store).find(b => mates.includes(b.prospect) && (b.prospect === task.prospect || !(memory.optedOut(b.prospect) || memory.now('work', b.prospect, 'stage')?.value === 'closed'))); if (have && have.slot !== args.slot) raise('never', `this account already has a call at ${have.slot}. Book that slot and they are in it`);
     if (!have && !open.includes(args.slot) && !store.get("SELECT 1 FROM effects WHERE tool='book_call' AND state='started' AND json_extract(args,'$.slot')=?", args.slot)) raise('never', `the open slots are ${open.join(', ') || 'none right now'}`);
   }
   if (tool === 'hand_over' && String(args.reason ?? '').trim().length < 10) raise('never', 'R10 a hand-over needs its concrete business reason');

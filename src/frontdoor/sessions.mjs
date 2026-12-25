@@ -171,6 +171,8 @@ export function createDesk({ home, registryRoot, model, check = null, connect, v
         if (['approved', 'rejected'].includes(got?.status)) await s.op.decide(a.id, got.status === 'approved' ? 'approve' : 'reject', got.note ?? got.decision_note ?? '');
       }
     };
+    /** Compare the CRM with what we reached there. The market may answer late, so nobody waits for it. */
+    s.mend = () => { if (s.op.status().killed) return; s.busy++; link().then(w => w.market.leads()).then(leads => { if (s.op.mendStages(leads)) s.work(); }).catch(e => log('stages', { run: id, error: String(e?.message || e) })).finally(() => { s.busy--; }); };
     /** Read the market's own list of prospects, when it has one. */
     s.discover = async () => {
       const list = (await link()).find; if (!list) return;
@@ -301,7 +303,7 @@ export function createDesk({ home, registryRoot, model, check = null, connect, v
           const r = await s.op.decide(p.id, yes ? 'approve' : 'reject', first(a.payload, ['note', 'reason', 'comment']) ?? ''); s.work(); return say(['held', 'sending'].includes(r.status) ? 'deferred' : 'handled', `${p.tool}: ${{ held: 'decision kept; it is carried out when the owner resumes', sending: 'decision kept; it is carried out when the service is back' }[r.status] ?? r.status}`);
         }
         if (['reply', 'followup.due', 'pilot.signed', 'order.updated', 'prospect.found'].includes(e.type) && e.prospect) s.op.receive({ ...e, product: e.product || !s.op.memory.now('work', e.prospect, 'product') ? s.product(e.product) : null });
-        else { s.op.receive({ id: e.id, type: 'other', prospect: e.type === 'call.updated' ? e.prospect : null, facts: e.type === 'call.updated' && e.prospect ? e.facts : {}, text: JSON.stringify(a).slice(0, 4000), at: e.at }); if (!forCheck(a.event_id)) { await s.discover().catch(() => {}); s.op.checkPipeline(`event:${a.event_id}`); } }
+        else { s.op.receive({ id: e.id, type: 'other', prospect: e.type === 'call.updated' ? e.prospect : null, facts: e.type === 'call.updated' && e.prospect ? e.facts : {}, text: JSON.stringify(a).slice(0, 4000), at: e.at }); if (!forCheck(a.event_id)) { await s.discover().catch(() => {}); if (m) s.mend(); s.op.checkPipeline(`event:${a.event_id}`); } }
         s.review();
         if (s.op.status().killed) return say('deferred', 'stopped by the kill switch; kept for when the owner resumes');
         // The caller waits for this person's work, not for everyone else's.

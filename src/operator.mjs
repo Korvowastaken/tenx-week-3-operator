@@ -9,6 +9,7 @@ import { explain } from './explain.mjs';
 import { DEFERS, plain, readIn, readOut } from './reading.mjs';
 import { pipeline, standing } from './pipeline.mjs';
 import { takesOldPrice } from './oldprice.mjs';
+import { account, cannotMeet, news, person } from './stages.mjs';
 
 const TRIGGER = { reply: 'conversation', 'prospect.found': 'research', 'followup.due': 'outreach', 'pilot.signed': 'pilot', 'order.updated': 'pilot' };
 // What a model may put in an action. Anything else, such as a source or an approval flag, is dropped before the policy sees it.
@@ -31,24 +32,40 @@ export function createOperator({ store, registry, services, model, check = null,
   /** A record for the market's CRM, kept as a task of its own so an outage or a crash only delays it. */
   const record = (call, args, prospect, id) => addTask({ id: `record:${id}`, agent: 'account', kind: 'record', prospect, input: { trigger: 'record', call, args } });
   const CRM = { contacted: 'contacted', replied: 'qualified', quoted: 'proposal_sent', 'call booked': 'call_booked', pilot: 'pilot_ordered', closed: 'declined', 'not fit': 'declined', 'left alone': 'opted_out', 'handed over': 'handed_to_owner' };
-  const RANK = { new: 0, contacted: 1, qualified: 2, proposal_sent: 3, call_booked: 4, pilot_ordered: 5 };
-  /** Move the account's stage in the CRM. It never goes back on a weaker sign. */
-  function crmStage(prospect, stage, reason, source) {
-    const p = market()?.all[prospect], to = CRM[stage]; if (!p?.lead || !to) return;
-    // Work that was under way when they opted out does not write over it. Only an order that was placed still counts.
-    if (memory.optedOut(prospect) && !['left alone', 'pilot'].includes(stage)) return;
-    const now = store.kv(`crm:${p.lead}`), was = now?.stage ?? 'new'; if (was === to) return;
-    // A colleague's no or opt-out is theirs alone. It does not undo what another person at the account reached.
-    if (now?.by && now.by !== prospect && !(to in RANK) && ['proposal_sent', 'call_booked', 'pilot_ordered', 'handed_to_owner'].includes(was)) return;
-    const ended = !(was in RANK), up = to in RANK ? (ended ? RANK[to] >= 3 : RANK[to] > RANK[was]) : was !== 'pilot_ordered';
-    if (!up) return;
-    const n = (store.kv(`crm:${p.lead}`)?.n ?? 0) + 1; store.kv(`crm:${p.lead}`, { stage: to, n, by: prospect });
-    record('stage', { lead: p.lead, stage: to, reason: reason || `${p.name}: ${stage}`, n }, prospect, `${p.lead}:${n}:${to}`);
+  /** Take a sign from one person into their account's stage in the CRM. The rules are in stages.mjs. */
+  function crmStage(prospect, stage, reason, source, blocks = null) {
+    const m = market(), p = m?.all[prospect], to = CRM[stage]; if (!p?.lead || !to) return;
+    const now = store.kv(`crm:${p.lead}`), n = (now?.n ?? 0) + 1, each = now?.each ?? (now ? { [now.by ?? prospect]: { stage: now.stage, reason: '', more: [], n: now.n } } : {});
+    const wrote = store.get("SELECT text FROM messages WHERE prospect=? AND direction='in' AND kind!='auto' ORDER BY at DESC,rowid DESC", prospect)?.text;
+    const why = String(reason || '').trim() || (to === 'contacted' ? `First note sent to ${p.name}, ${p.title}.` : `${p.name}: ${stage}${wrote ? `. They wrote: "${wrote.slice(0, 200)}"` : ''}`);
+    const next = person(each[prospect], { stage: to, reason: why, hard: to === 'handed_to_owner' && (blocks ?? cannotMeet(why, registry.products().flatMap(x => x.limits ?? []))), n }); if (next === each[prospect]) return;
+    each[prospect] = next; const at = account(each, m.first?.[p.lead], Object.fromEntries(Object.values(m.all).map(x => [x.id, x.name])));
+    if (news(now, at)) writeStage(p.lead, { ...at, n, each }, prospect); else store.kv(`crm:${p.lead}`, { ...now, ...at, each });
+  }
+  /** The record comes first. After a crash between the two it is still written, and the step that asked for it is done again. */
+  function writeStage(lead, row, prospect) { record('stage', { lead, stage: row.stage, reason: row.reason, n: row.n }, prospect, `${lead}:${row.n}:${row.stage}`); store.kv(`crm:${lead}`, row); }
+  /** The CRM and our own copy can part: a record was refused for good, or the market moved the account itself. What was reached is written again, three times at most. */
+  function mendStages(leads) {
+    let mended = 0;
+    for (const l of leads) {
+      const now = store.kv(`crm:${l.lead_id}`), last = now?.n ? store.get('SELECT state, prospect FROM tasks WHERE id=?', `record:${l.lead_id}:${now.n}:${now.stage}`) : null;
+      if (!last || !l.stage || l.stage === now.stage || ['queued', 'running'].includes(last.state) || (now.again ?? 0) >= 3) continue;
+      if (last.state === 'owner' || ['pilot_ordered', 'call_booked', 'handed_to_owner'].includes(now.stage)) writeStage(l.lead_id, { ...now, n: now.n + 1, again: (now.again ?? 0) + 1 }, last.prospect), mended++;
+    }
+    return mended;
+  }
+  const writing = new Map();
+  /** Only the newest stage of an account is worth writing, and two people's records of one account go one after the other. */
+  function sendStage({ n, ...rest }, key) {
+    const mine = (writing.get(rest.lead) ?? Promise.resolve()).catch(() => {}).then(() => ((store.kv(`crm:${rest.lead}`)?.n ?? 0) <= n ? services.market('stage', { ...rest, key }) : null));
+    writing.set(rest.lead, mine); return mine;
   }
   async function runRecord(t) {
-    const { call, args } = t.input, { n, ...rest } = args;
-    // Only the newest stage of an account, and the newest policy of the owner, is worth writing.
-    if (!['stage', 'policy'].includes(call) || store.kv(call === 'policy' ? 'policy' : `crm:${args.lead}`)?.n === n) await services.market(call, { ...rest, key: t.id });
+    const { call, args } = t.input, { n, ...rest } = args, fails = store.kv(`fails:${t.id}`);
+    // The market answers a repeated key with its first answer, also when that was a refusal. So a stage it refused is tried again under a key of its own.
+    if (call === 'stage') await sendStage(args, fails ? `${t.id}~${fails}` : t.id);
+    // Only the newest policy of the owner is worth writing.
+    else if (call !== 'policy' || store.kv('policy')?.n === n) await services.market(call, { ...rest, key: t.id });
     trace(t, 'record', { call, args }); store.run("UPDATE tasks SET state='done', note=NULL WHERE id=?", t.id);
   }
   /** Before an agent works for someone in a market: the open slots, and what this person says about their need when asked. */
@@ -193,7 +210,11 @@ export function createOperator({ store, registry, services, model, check = null,
     async send_quote(a, t, key, stamp, sent, gate) { let told = null; if (market() && !sent) { const q = { gate, lead: market().all[t.prospect]?.lead, product_id: String(a.item).replace(/^price /i, '').split(' ')[0], price: a.price, discount_pct: a.discount_pct || 0, approval_id: a.approval_id ?? '' }; if (q.lead) { await services.market('quote', { ...q, key: `quote:${key}` }); told = () => crmStage(t.prospect, 'quoted', `Quoted ${a.item} at $${a.price}${q.discount_pct ? ` (${q.discount_pct}% off, approved in ${q.approval_id})` : ' (list price)'}.`, key); } }
       // The price may change between the record and the message, so it counts as proposed only when they have it.
       const r = await perform.send_message(a, { ...t, kind: 'quote' }, key, stamp, sent, gate); told?.(); return r; },
-    async book_call(a, t, key, stamp, booked, gate) { const r = booked ? { found: 'already booked' } : await services.calendar.book({ gate, who: t.prospect, slot: a.slot, key }); perform.set_stage({ stage: 'call booked', reason: `Call booked at ${a.slot}.` }, t); return r; },
+    async book_call(a, t, key, stamp, booked, gate) {
+      // The account may have this very call already: a colleague booked it, or they said no and come back to it.
+      const m = market()?.all, whose = m && !booked ? store.all("SELECT t.prospect p FROM effects e JOIN tasks t ON t.id=substr(e.key,1,instr(e.key,'#')-1) WHERE e.tool='book_call' AND e.state='done' AND e.key!=? AND json_extract(e.args,'$.slot')=?", key, a.slot).find(x => m[x.p]?.lead && m[x.p].lead === m[t.prospect]?.lead)?.p : null;
+      if (whose && whose !== t.prospect) tell(`${m[t.prospect].name} joins the call at ${a.slot} that ${m[whose].name} booked for ${m[whose].company}.`);
+      const r = booked || whose ? { found: 'already booked' } : await services.calendar.book({ gate, who: t.prospect, slot: a.slot, key }); perform.set_stage({ stage: 'call booked', reason: `Call booked at ${a.slot}.` }, t); return r; },
     async order_pilot(a, t, key, stamp, placed, gate) {
       // Only a decision that was given is named. A request that is still open gives no right to order.
       const given = store.get("SELECT 1 FROM approvals WHERE id=? AND state='sending'", key) ? store.kv(`theirs:${key}`) : null;
@@ -326,6 +347,8 @@ export function createOperator({ store, registry, services, model, check = null,
       if (memory.optedOut(task.prospect)) return { status: 'refused', why: ['R3 this person asked to be left alone'] };
       // Marked as not yet asked in the same step, so a request that does not reach the owner is known and sent again.
       store.tx(() => { if (store.run("INSERT OR IGNORE INTO approvals VALUES(?,?,?,?,?,?,'pending',?,?,NULL)", key, task.id, record.id, action.tool, JSON.stringify(action.args), JSON.stringify(stamp), v.why.join('; '), clock()).changes) store.kv(`ask:${key}`, { due: clock(), tries: 0 }); });
+      // A pilot that waits is with the owner. If no answer comes before the week ends, that is where this account stands.
+      if (action.tool === 'order_pilot') crmStage(task.prospect, 'handed over', `Asked for ${action.args.order_id}, start ${action.args.start_week}, at $${action.args.price}. Put to the owner for a decision: ${v.why.join('; ')}.`, key, false);
       await ask(key);
       return { status: 'waiting', why: v.why };
     }
@@ -484,7 +507,7 @@ export function createOperator({ store, registry, services, model, check = null,
     if (a.state === 'pending') {
       const args = JSON.parse(a.args), learn = value => memory.write({ scope: 'business', subject: 'owner', key: `edit:${id}`, value, source: 'owner decision', at: clock() });
       if (decision === 'edit') { learn(`The owner changed "${String(args.text).slice(0, 160)}" to "${String(text).slice(0, 160)}"${note ? `: ${note}` : ''}`); args.text = text; }
-      else if (decision !== 'approve') { learn(`The owner turned down a ${a.tool}: ${note || 'no reason given'}`); if (note || market()) redo(a, task, `the owner said "${note || 'no'}"`); return settle(a, task, 'rejected', note); }
+      else if (decision !== 'approve') { learn(`The owner turned down a ${a.tool}: ${note || 'no reason given'}`); if (a.tool === 'order_pilot' && ['handed_to_owner', 'call_booked'].includes(store.kv(`crm:${market()?.all[task.prospect]?.lead}`)?.each?.[task.prospect]?.stage)) crmStage(task.prospect, 'handed over', `The owner turned down ${args.order_id}, start ${args.start_week}, at $${args.price}: ${note || 'no reason given'}.`, id, false); if (note || market()) redo(a, task, `the owner said "${note || 'no'}"`); return settle(a, task, 'rejected', note); }
       store.tx(() => { store.run("UPDATE approvals SET state='sending', args=?, decided=? WHERE id=?", JSON.stringify(args), clock(), id); addTask({ id: send, agent: a.agent, kind: 'approved', prospect: task.prospect, input: { trigger: `decision ${id}`, approval: id, note } }); });
     }
     if (store.kv('killed')) return { status: 'held' };
@@ -510,7 +533,7 @@ export function createOperator({ store, registry, services, model, check = null,
     const why = (r.why || []).join('; '); redo(a, task, why); settle(a, task, 'void', why);
   }
 
-  return { memory, receive, addTask, record, tick, drain, decide, trace, tell,
+  return { memory, receive, addTask, record, mendStages, tick, drain, decide, trace, tell,
     pending: () => store.all("SELECT * FROM approvals WHERE state='pending' ORDER BY at,id").map(a => ({ ...a, args: JSON.parse(a.args) })),
     kill: () => { store.kv('killed', true); trace(null, 'kill'); }, release: () => { store.kv('killed', false); trace(null, 'release'); },
     /** Work or requests held up by a service that is down, for one person or for anyone. */

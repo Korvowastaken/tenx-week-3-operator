@@ -250,6 +250,7 @@ export function marketServices({ client, stopped = () => false, pauseMs = 300 })
       ask: a => inRoom('teamchat_request_approval', { subject: a.args.order_id ?? a.prospect, amount: cents(a.args.price ?? 0), reason: `${a.tool} for ${a.prospect}: ${a.args.request_text ?? a.args.text ?? ''} (${a.why})`.slice(0, 1900), idempotency_key: key(`ask:${a.id}`) }),
     },
     market: {
+      leads: async () => (await call('crm_list_leads')).leads ?? [],
       people,
       /** Every page. One that could not be read carries its error instead of its text. */
       async pages() { const { pages } = await call('policy_list'); return Promise.all(pages.map(async p => { try { return { id: p.id, title: p.title, updated: p.updated, text: String((await call('policy_read', { page_id: p.id })).page.text) }; } catch (error) { return { id: p.id, title: p.title, error }; } })); },
