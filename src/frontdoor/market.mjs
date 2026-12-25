@@ -47,6 +47,18 @@ export const freeSize = text => {
   return null;
 };
 
+/** "No pilot for teams under 12 people without my approval": { size: 12, outreach } or null. Below that size the owner decides; outreach tells whether that goes for writing to them as well. */
+export const smallSize = text => {
+  for (const line of String(text).split(/[;\n]|\.(?=\s|$)/)) {
+    if (!APPROVE.test(line)) continue;
+    const m = /\b(?:under|below|fewer than|less than|smaller than)\s+(\d+)\s*(?:people|employees|seats|engineers|person|staff|developers)\b|\b(\d+)\s*(?:people|employees|seats|engineers|person|staff|developers)?\s*(?:or fewer|or less|or smaller)\b/i.exec(line); if (!m) continue;
+    return { size: m[1] ? Number(m[1]) : Number(m[2]) + 1, outreach: /\boutreach\b|\bcontact\w*|\bwrit(?:e|ing)\b|\bmessag\w*|\be-?mail\w*/i.test(line) };
+  }
+  return null;
+};
+/** Whether this person speaks for the owner. */
+export const ownSide = p => !!p && !p.lead && (OWNERS.test(p.role) || OWNERS.test(p.id));
+
 const MONEY = /(?:US)?\$\s?(\d[\d,]*(?:\.\d+)?)(\s?k\b)?|\b(\d[\d,]*(?:\.\d+)?)(\s?k)?\s?(USD|dollars?|cents)\b/gi, PRICE = /\b(?:price[sd]?|pricing|costs?|fees?|rates?|charge[sd]?|sells?|pays?|quoted?)\b/i;
 const OLD = /\b(?:from|was|were|instead of|not|no longer|previous(?:ly)?|formerly|before|until now|old|earlier|used to be|used to cost|replac\w+|rather than)\W*(?:(?:the|a|old|earlier|price|of|is|was|at)\W+)*$/i, LIMIT = /\b(?:over|above|under|below|beyond|exceed\w*|more than|less than|at least|at most|up to|within|worth|max(?:imum)?|limit\w*|cap(?:ped)?|ceiling|threshold|budgets?)\b\W*(?:(?:of|is|to|at|the|now)\W+)*$/i;
 const UP = /\b(?:rais\w+|increas\w+|up|higher|rises?|more)\b/i, DOWN = /\b(?:lower\w*|reduc\w+|cuts?|decreas\w+|down|drops?|cheaper|less)\b/i, SOON = /\b(?:now|today|immediately|at once|already|right away|effective immediately)\b/i;
@@ -156,7 +168,8 @@ export function readMarketChange(payload, live, { names = '', accounts = [], now
   for (const [k, v] of [...Object.entries(fields), ...Object.entries(words)]) { if (v === null) continue; if (k in out.prices && out.prices[k] !== v) { if (out.prices[k] === live[k]) out.prices[k] = v; else if (v !== live[k]) { delete out.prices[k]; out.unclear = true; break; } } else out.prices[k] = v; }
   // Nothing may be sold under a new minimum, so a list price below it moves up to it. A minimum below the list price leaves the list price alone.
   for (const [k, v] of Object.entries(mins)) if (v !== null) { if (k === pilotKey) out.min = v; if ((out.prices[k] ?? live[k]) < v) out.prices[k] = v; }
-  out.size ??= freeSize(texts.join('\n')); if (Object.keys(out.prices).length || out.min != null || out.size != null) out.from = startsLater(texts.join('\n'), now, began);
+  out.size ??= freeSize(texts.join('\n')); const small = smallSize(texts.join('\n')); if (small) out.small = small;
+  if (Object.keys(out.prices).length || out.min != null || out.size != null || small) out.from = startsLater(texts.join('\n'), now, began);
   out.text = [...texts, ...rest].join(texts.length && !rest.length ? ' ' : '; ');
   return out;
 }
@@ -231,7 +244,7 @@ export function marketServices({ client, stopped = () => false, pauseMs = 300 })
       const [name, rest = ''] = String(p.display_name).split(/\s+[·|]\s+/), lead = leads.find(l => rest.toLowerCase().includes(l.company.toLowerCase())) ?? leads.find(l => p.id.startsWith(`${l.lead_id}_`));
       all[p.id] = { id: p.id, name: name.trim(), title: rest.split(',')[0].trim(), role: p.role ?? '', lead: lead?.lead_id ?? null, company: lead?.company ?? null, size: lead?.size ?? null, asks: p.suggested_questions ?? [], channels: channels.filter(c => c.owner === `person:${p.id}`) };
     }
-    const owners = Object.values(all).filter(p => !p.lead && (OWNERS.test(p.role) || OWNERS.test(p.id)));
+    const owners = Object.values(all).filter(ownSide);
     // One first contact for each account: the person who decides on engineering, or the first one listed.
     const first = Object.fromEntries(leads.map(l => { const team = Object.values(all).filter(p => p.lead === l.lead_id); return [l.lead_id, (team.find(p => DECIDES.test(p.title)) ?? team[0])?.id ?? null]; }));
     const rooms = channels.filter(c => /slack/.test(c.kind)).sort((a, b) => /approv/i.test(b.handle) - /approv/i.test(a.handle) || owners.some(o => b.owner === `person:${o.id}`) - owners.some(o => a.owner === `person:${o.id}`)).map(c => c.handle.replace(/^#/, ''));
