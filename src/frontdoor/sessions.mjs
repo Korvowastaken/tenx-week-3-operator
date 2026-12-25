@@ -8,7 +8,7 @@ import { openRegistry } from '../registry.mjs';
 import { createOperator } from '../operator.mjs';
 import { openFactory } from '../factory.mjs';
 import { applyChange } from '../change.mjs';
-import { wantsStop } from '../reading.mjs';
+import { plain, wantsStop } from '../reading.mjs';
 import { amounts } from '../policy.mjs';
 import { fitOwner, freeSize, ownSide, pilotOf, postOf, smallSize, readMarketChange, readOffer, setPrices, writeOffer } from './market.mjs';
 import { parse, stringify } from 'yaml';
@@ -28,7 +28,7 @@ const TYPES = [[/resume|release|restart/i, 'resume'], [/^owner\W?_?(?:chang|upda
 
 // A subject that sets a condition or says no belongs to the message. One that only names the topic does not.
 const WEIGHTY = /\b(?:hold|wait|until|unless|only if|on condition|subject to|pending|before|after|cancel\w*|stop|pause|no|not|never|don't|withdraw\w*|approv\w*|sign[ -]?off)\b/i;
-const withSubject = (subject, body) => !subject ? body : wantsStop(subject) ? `${subject}\n${body}` : WEIGHTY.test(subject) && !/^\s*(?:re|fwd?|aw)\s*:/i.test(subject) ? `Subject: ${subject}\n${body}` : body;
+const withSubject = (subject, body) => !subject ? body : wantsStop(subject) ? `${subject}\n${body}` : WEIGHTY.test(subject.replace(/^(?:\s*(?:re|fwd?|aw)\s*:)+/i, '')) ? `Subject: ${subject}\n${body}` : body;
 
 /** The world's event in our words. A kind we do not know is kept and wakes the lead; it is never dropped. */
 export function translate({ event_id, kind, payload = {}, virtual_now }) {
@@ -333,19 +333,23 @@ export function createDesk({ home, registryRoot, model, check = null, connect, v
           if (rest) e.text = withSubject(first(a.payload, ['subject']), String(rest)); else e.note = 'Only the start of their message arrived. Answer what is there, and ask them to send the rest if it matters.';
         }
         if (e.type === 'order.updated') { e.prospect = e.prospect ?? s.orderedBy(e.order_id) ?? null; if (e.order_id) { e.note ??= `Order ${e.order_id} is now ${e.order_state ?? 'updated'}.`; if (e.order_state) e.facts = { [`order ${e.order_id}`]: e.order_state }; } }
+        // A condition in a subject is said once. In the answers that follow it is only the name of the thread.
+        if (e.type === 'reply' && e.prospect && first(a.payload, ['subject'])) { const line = first(a.payload, ['subject']).replace(/^(?:\s*(?:re|fwd?|aw)\s*:)+\s*/i, '').trim().toLowerCase(), mark = `subject:${e.prospect}`, known = s.store.kv(mark) ?? {}; if (known[line] && known[line] !== a.event_id && e.text.startsWith('Subject: ')) e.text = e.text.slice(e.text.indexOf('\n') + 1); else if (!known[line]) s.store.kv(mark, { ...known, [line]: a.event_id }); }
         // The same mail may come in two envelopes. It gets one answer.
         const mail = e.type === 'reply' && e.prospect ? first(a.payload, ['message_id', 'mail_id']) : null;
         if (mail) {
           const mark = `mail:${e.prospect}:${mail}`, had = s.store.kv(mark), head = t => String(t).replace(/(?:\.{3}|…)\s*$/, '').trim();
-          if (had && had.event !== a.event_id && head(e.text) && (had.text.startsWith(head(e.text)) || e.text.startsWith(head(had.text)))) { taken(); s.op.trace(null, 'event', { id: a.event_id, kind: a.kind, as: 'the same message again', of: had.event }); return say('handled', 'the same message again; it has its answer'); }
+          const cutOff = t => /(?:\.{3}|…)\s*$/.test(t), same = (x, y) => head(x) === head(y) || (cutOff(x) && y.startsWith(head(x))) || (cutOff(y) && x.startsWith(head(y)));
+          if (had && had.event !== a.event_id && head(e.text) && same(had.text, e.text) && (wantsStop(had.text) || !wantsStop(e.text))) { taken(); s.op.trace(null, 'event', { id: a.event_id, kind: a.kind, as: 'the same message again', of: had.event }); return say('handled', 'the same message again; it has its answer'); }
           s.store.kv(mark, { event: a.event_id, text: e.text });
         }
         taken(); s.op.trace(null, 'event', { id: a.event_id, kind: a.kind, as: e.type });
         if (m && s.store.kv('gaps') && !s.op.status().killed && Date.now() - (s.filled ?? 0) > retryMs * 4) s.fill();
         // The owner's side can also write in a chat. That is no customer: nobody answers it, a price in it is a change, and it may be about our requests.
         if (m && e.type === 'reply' && ownSide(m.all[e.prospect])) {
-          const p = m.all[e.prospect], c = s.readChange({ text: e.text });
-          if (Object.keys(c.prices).length || c.small || c.min != null) return handle(s, { ...a, kind: 'owner.changed', payload: { new_rule: e.text } });
+          const p = m.all[e.prospect], told = plain(e.text).split(/(?<=[.!?])\s+|\n+/).filter(l => !/\?\s*$/.test(l)).join(' '), c = s.readChange({ text: told });
+          // A question or a memory of a price changes none. Only words that put something in force do.
+          if ((Object.keys(c.prices).length || c.small || c.min != null) && /\b(?:from (?:now|today|day|tomorrow|next)|effective|as of|starting|new|raised?|rais(?:e|ing)|lower(?:ed|ing)?|increas\w*|chang(?:e|ed|ing)|is now|are now|now (?:is|at|costs?)|set (?:it |the \w+ )?to|becomes?|no longer|without my|unless i|needs? my|require\w* my)\b/i.test(told)) return handle(s, { ...a, kind: 'owner.changed', payload: { new_rule: e.text } });
           s.op.memory.write({ scope: 'business', subject: 'insiders', key: `${p.name}, ${p.title}, wrote ${s.store.kv('clock').slice(0, 16)}`, value: e.text.slice(0, 900), source: `event ${a.event_id}`, at: s.store.kv('clock') });
           if (s.op.status().killed) return say('deferred', 'stopped by the kill switch; kept for when the owner resumes'); await within(s.work(), waitMs / 2); return say('handled', 'taken in; open requests were looked up');
         }
