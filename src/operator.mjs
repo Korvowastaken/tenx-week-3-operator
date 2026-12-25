@@ -7,7 +7,7 @@ import { assemble } from './context.mjs';
 import { amounts, checkAction, leftAlone, saysOrdered } from './policy.mjs';
 import { explain } from './explain.mjs';
 import { DEFERS, ownWords, plain, readIn, readOut, resumeAt } from './reading.mjs';
-import { AUTHORITY, bookedSlots, elsewhere, ofLead, openSlots, pipeline, standing } from './pipeline.mjs';
+import { AUTHORITY, bookedSlots, elsewhere, ofLead, openSlots, pipeline, standing, tooSmall } from './pipeline.mjs';
 import { takesOldPrice } from './oldprice.mjs';
 import { account, cannotMeet, news, person } from './stages.mjs';
 
@@ -543,6 +543,8 @@ const asks = t => /\bapprov\w*|\bsign[ -]?off\b|\bpermission\b/i.test(t) && /\b(
       // Someone the brief tells us to check with has not answered. They are asked once more now; if they still do not, the owner decides.
       const silent = approved ? [] : await services.missing?.() ?? [];
       const look = await orderLook(task, action.args, decided); basis = JSON.stringify(orderView(task)); const free = /\b(?:not|n't|no) need (?:for )?(?:my |an |any )?approval/i.test(store.get("SELECT reason FROM approvals WHERE id=? AND state='rejected'", key)?.reason ?? '');
+      // What the request rests on is kept, for when an automatic answer comes.
+      if (!look.refuse && (look.approval || tooSmall(store, task.prospect))) store.kv(`by_rule:${key}`, look.approval || `companies under ${tooSmall(store, task.prospect).size} people need the owner's approval`);
       if (look.refuse && !(approved && look.unlessApproved)) { v.tier = 'never'; v.why = [...v.why, look.refuse]; }
       else if (look.approval && !approved && !free && v.tier !== 'wait') { v.tier = 'wait'; v.why = [...v.why, `R9 a rule asks for the owner's approval: ${look.approval}`]; }
       if (silent.length && !free && v.tier !== 'never') { v.tier = 'wait'; v.why = [...v.why, `R9 the brief says to check with ${silent.join(' and ')} before a start week is promised, and there is no answer from them yet`]; }
@@ -601,6 +603,20 @@ const asks = t => /\bapprov\w*|\bsign[ -]?off\b|\bpermission\b/i.test(t) && /\b(
   }
 
   const later = (tries, at = clock()) => new Date(Date.parse(at) + Math.min(2 ** (tries - 1), 60) * 60000).toISOString();
+  /** The owner's room answers by itself when nobody has decided: "an order at the price in force does not need my approval unless one of my rules asks for it".
+   *  Where a rule does ask for it, that settles nothing. The request stays open and is looked up again, and once the owner has been at it, or after two days, it is put to them one more time with the rule. */
+  const AUTOMATIC = /\bunless (?:one of )?(?:my|the|our) rules? (?:asks?|requires?|says?)\b/i;
+  function automatic(id, decision, note) {
+    const rule = store.kv(`by_rule:${id}`); if (decision !== 'reject' || !rule || !AUTOMATIC.test(note ?? '')) return false;
+    if (!store.kv(`auto_no:${id}`)) { store.kv(`auto_no:${id}`, clock()); trace(null, 'automatic_no', { id, note, rule }); }
+    return true;
+  }
+  async function askAgain(id, now = false) {
+    const since = store.kv(`auto_no:${id}`), a = store.get("SELECT a.*, t.prospect FROM approvals a JOIN tasks t ON t.id=a.task WHERE a.id=? AND a.state='pending'", id); if (!since || !a || store.kv(`asked_again:${id}`) || !(now || Date.parse(clock()) - Date.parse(since) >= 2 * 86400000)) return;
+    const asked = await services.owner?.ask?.({ id: `${id}~2`, prospect: a.prospect, agent: a.agent, tool: a.tool, args: JSON.parse(a.args), why: 'asked again, because your own rule asks for your decision on this one. Please approve or turn it down', rule: store.kv(`by_rule:${id}`), team: teamOf(a.prospect) });
+    const theirs = asked?.approval_id ?? asked?.request_id ?? asked?.approval?.approval_id ?? asked?.approval?.id ?? asked?.id; store.kv(`asked_again:${id}`, theirs ?? true); trace(null, 'asked_again', { id, theirs });
+  }
+  const teamOf = prospect => { const p = market()?.all[prospect]; return p?.company ? `${p.company}, ${p.size} people (${p.name})` : prospect; };
   const asking = new Set();
   /** Put a request in front of the owner. The mark goes only when it has arrived. */
   async function ask(id) {
@@ -608,7 +624,7 @@ const asks = t => /\bapprov\w*|\bsign[ -]?off\b|\bpermission\b/i.test(t) && /\b(
     if (!mark || !a || asking.has(id)) return;
     asking.add(id);
     try {
-      const asked = await services.owner?.ask?.({ id, prospect: a.prospect, agent: a.agent, tool: a.tool, args: JSON.parse(a.args), why: a.reason, more: explain({ store, registry, approval: a }) });
+      const asked = await services.owner?.ask?.({ id, prospect: a.prospect, agent: a.agent, tool: a.tool, args: JSON.parse(a.args), why: a.reason, rule: store.kv(`by_rule:${id}`), team: teamOf(a.prospect), more: explain({ store, registry, approval: a }) });
       // The world may name the request itself; its decision will carry that name.
       const theirs = asked?.approval_id ?? asked?.request_id ?? asked?.approval?.approval_id ?? asked?.approval?.id ?? asked?.id;
       // Without its number the decision cannot be looked up. The same request again changes nothing there, and may bring it.
@@ -837,7 +853,7 @@ const again = why => history.some(h => h.status === 'refused' && h.why[0] === wh
     settle(a, task, below ? 'rejected' : 'void', why);
   }
 
-  return { memory, receive, addTask, record, mendStages, tick, drain, decide, trace, tell,
+  return { memory, receive, addTask, record, mendStages, automatic, askAgain, tick, drain, decide, trace, tell,
     pending: () => store.all("SELECT * FROM approvals WHERE state='pending' ORDER BY at,id").map(a => ({ ...a, args: JSON.parse(a.args) })),
     kill: () => { store.kv('killed', true); trace(null, 'kill'); }, release: () => { store.kv('killed', false); trace(null, 'release'); },
     /** Work or requests held up by a service that is down, for one person or for anyone. */
