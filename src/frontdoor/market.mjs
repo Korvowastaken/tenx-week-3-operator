@@ -130,6 +130,10 @@ export function readMarketChange(payload, live, { names = '', accounts = [], now
       const strong = /\b(?:price[sd]?|pricing|costs?|fee|rate)\b[^$]*\b(?:is|are|to|becomes?|now|be|at)\W*$/i.test(part) || /\bpric\w*\s*[:=]\s*$/i.test(before), climbs = /\b(?:go(?:es|ing)?|went|moves?|ris(?:es?|ing)|comes?|is|are|be|falls?|drops?)\s+(?:up|down)\s+to\s*$/i.test(before), asks = APPROVE.test(region), about = PRICE.test(line) || here.length || /\b(?:pilots?|plans?|add.?on|everything)\b/i.test(line);
       if (/^\s*(?:off\b|discount|rebate|credit|refund)/i.test(between) || (/\b(?:discount\w*|rebate|refund|budget|spend\w*)\b/i.test(part) && !/\bdiscount\w*\b[^$]*\b(?:price|to)\b/i.test(part))) continue;
       const lowest = !asks && (/\b(?:min(?:imum)?|floor|lowest)\b/i.test(part) || (/\b(?:under|below|less than)\W*$/i.test(before) && /\b(?:no|not|never|nobody|nothing|don't|do not)\b/i.test(region)) || (/\bat least\W*$/i.test(before) && about));
+      // "The approval threshold for the pilot price is $5,000" sets no price, and "do not quote $5,000" is no offer. Where today's price is forbidden, the new one is still to come.
+      if (!lowest && /\b(?:threshold|approval (?:limit|level|amount|line)|sign[ -]?off (?:limit|level)|limit|ceiling|cap|budget)\b/i.test(part)) continue;
+      if (!lowest && /\b(?:do not|don't|never|must not|mustn't|may not|cannot|can't|should not|shouldn't|stop|nobody|no one)\b/i.test(part)) { if (keys.some(q => live[q] === x.v)) out.unclear = true; continue; }
+      if (!lowest && strong && APPROVE.test(part)) { out.unclear = true; continue; }
       if (!lowest && !climbs && (LIMIT.test(before) || /^\s*(?:or (?:more|less|above|below|higher|over|under)|and (?:above|up|over)|\+)/i.test(between))) continue;
       if (asks && !strong && !climbs) continue;
       if (special(region)) { out.special = true; continue; }
