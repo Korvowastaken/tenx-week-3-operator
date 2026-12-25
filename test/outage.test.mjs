@@ -168,3 +168,9 @@ test('a market that was restarted and forgot our session is joined again, once, 
   const c = await worldClient({ url: 'http://x', fetchImpl }).connect(); await c.call('t', { n: 1 }); live = 'gone';
   assert.deepEqual((await Promise.all([2, 3, 4].map(n => c.call('t', { n })))).map(r => r.n), [2, 3, 4]); assert.deepEqual(done.sort(), [1, 2, 3, 4]); assert.equal(hellos.length, 2);
 });
+
+test('when joining a restarted market again fails, the next call joins first', async () => {
+  const { worldClient } = await import('../src/frontdoor/world.mjs'); let live = null, n = 0; const fetchImpl = async (_, o) => { const m = JSON.parse(o.body), sid = o.headers['mcp-session-id'], reply = (status, result, h = {}) => new Response(JSON.stringify({ jsonrpc: '2.0', id: m.id, result }), { status, headers: { 'content-type': 'application/json', ...h } });
+    if (m.method === 'initialize') { if (++n === 2) return reply(503, null); live = `s${n}`; return reply(200, { protocolVersion: '2025-06-18' }, { 'mcp-session-id': live }); } return sid === live ? reply(200, { structuredContent: { ok: true } }) : reply(sid ? 404 : 400, null); };
+  const c = await worldClient({ url: 'http://x', fetchImpl }).connect(); live = 'gone'; await assert.rejects(c.call('t', {}), e => e.outage === true); assert.deepEqual(await c.call('t', {}), { ok: true }); assert.deepEqual(await Promise.all([c.call('t', {}), c.call('t', {})]), [{ ok: true }, { ok: true }]); assert.equal(n, 3);
+});

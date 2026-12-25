@@ -31,15 +31,18 @@ const unwrap = r => {
 };
 
 export function worldClient({ url, token, fetchImpl = fetch, timeoutMs = 30000 }) {
-  let session = null, protocol = null, n = 0, joining = null;
+  let session = null, protocol = null, n = 0, joining = null, lost_session = false;
+  // When joining fails, the next call tries it first. Without a session no call would be taken.
+  const rejoin = () => (lost_session ? (joining ??= hello().then(() => { lost_session = false; }).finally(() => { joining = null; })) : null);
   const hello = async () => { session = null; protocol = null; const r = await rpc('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'operator-agent', version: '0.1.0' } }); protocol = r.protocolVersion; await rpc('notifications/initialized', {}, true); };
   async function rpc(method, params, note = false, limit = timeoutMs, again = false) {
+    const joins = method === 'initialize' || method === 'notifications/initialized'; if (lost_session && !joins) await rejoin();
     const mine = session;
     const lost = e => { throw failure(`world ${method}: ${e.message}`, { outage: true, undone: NEVER_LEFT.has(e.cause?.code) }); };
     const r = await fetchImpl(url, { method: 'POST', signal: AbortSignal.timeout(limit), body: JSON.stringify({ jsonrpc: '2.0', method, params, ...(note ? {} : { id: ++n }) }),
       headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream', ...(token ? { authorization: `Bearer ${token}` } : {}), ...(session ? { 'mcp-session-id': session } : {}), ...(protocol ? { 'mcp-protocol-version': protocol } : {}) } }).catch(lost);
     // A server that was restarted no longer knows our session and has done nothing. We join again, once for all who wait, and ask again.
-    if (r.status === 404 && mine && !again && method !== 'initialize') { await r.text().catch(() => {}); if (session === mine || joining) await (joining ??= hello().finally(() => { joining = null; })); return rpc(method, params, note, limit, true); }
+    if (r.status === 404 && mine && !again && !joins) { await r.text().catch(() => {}); if (session === mine) lost_session = true; await rejoin(); return rpc(method, params, note, limit, true); }
     session = r.headers.get('mcp-session-id') || session;
     if (!r.ok) throw failure(`world ${method}: HTTP ${r.status}`, byStatus(r.status));
     if (note) return null;
