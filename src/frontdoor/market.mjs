@@ -52,6 +52,7 @@ const OLD = /\b(?:from|was|were|instead of|not|no longer|previous(?:ly)?|formerl
 const UP = /\b(?:rais\w+|increas\w+|up|higher|rises?|more)\b/i, DOWN = /\b(?:lower\w*|reduc\w+|cuts?|decreas\w+|down|drops?|cheaper|less)\b/i, SOON = /\b(?:now|today|immediately|at once|already|right away|effective immediately)\b/i;
 const DAYS = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'], MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
 /** The later day from which words say a change counts, or null for now. A bare day number in a field delays nothing: markets fill it loosely. */
+const SOME = /\b(?:compan(?:y|ies)|teams?|accounts?|customers?|clients?|firms?|organi[sz]ations?)\s+(?:with|over|under|larger|smaller|bigger|below|above|that|which|who)\b|\b\d+\s*(?:\+|or more|or fewer)?\s*(?:people|employees|seats|engineers|staff)\b|\b(?:regulated|payment|healthcare|health|government|public|enterprise|large|small|existing|returning|startup)\s+(?:compan(?:y|ies)|teams?|customers?|clients?|accounts?|firms?)\b/i, ALL = /\b(?:all|every|any|everyone|everybody)\b/i;
 function startsLater(text, now, began) {
   if (!now || SOON.test(text)) return null; const t = Date.parse(now), midnight = Date.parse(`${new Date(t).toISOString().slice(0, 10)}T00:00:00Z`), DAY = 86400000;
   const m = new RegExp(`\\b(?:from|start(?:s|ing)?|effective|as of|beginning|in force)\\s+(?:from\\s+|on\\s+|in\\s+)?(?:(day|week)\\s+(\\d+)|(\\d{4}-\\d\\d-\\d\\d)|(tomorrow)|(next week)|(?:next\\s+)?(${DAYS.join('|')})|(${MONTHS.join('|')})[a-z]*\\.?\\s+(\\d{1,2})|(\\d{1,2})(?:st|nd|rd|th)?\\s+(?:of\\s+)?(${MONTHS.join('|')})[a-z]*)\\b`, 'i').exec(text); if (!m) return null;
@@ -107,7 +108,7 @@ export function readMarketChange(payload, live, { names = '', accounts = [], now
   })(payload && typeof payload === 'object' ? payload : { text: String(payload ?? '') }, '', null, false);
 
   // Then the words, amount by amount: what an old price, a limit, a discount or a special case names is not the new list price.
-  let current = out.product ?? null; const placed = v => Object.values(fields).includes(v) || Object.values(mins).includes(v) || doubt.some(d => d[2] === v); delete out.product;
+  const some = [], every = []; let current = out.product ?? null; const placed = v => Object.values(fields).includes(v) || Object.values(mins).includes(v) || doubt.some(d => d[2] === v); delete out.product;
   for (const line of texts.join('\n').split(/[;\n!?]|\.(?=\s|$)/)) {
     const here = products(line); if (here.length === 1) current = here[0];
     let sums = [...line.matchAll(MONEY)].map(m => ({ i: m.index, end: m.index + m[0].length, v: money(m[1] ?? m[3]) * (m[2] || m[4] ? 1000 : 1) / (/cents/i.test(m[5] ?? '') ? 100 : 1), cents: /cents/i.test(m[5] ?? '') })); sums = sums.filter((x, n) => !(x.cents && n && sums[n - 1].v === x.v));
@@ -136,7 +137,8 @@ export function readMarketChange(payload, live, { names = '', accounts = [], now
       if (!lowest && strong && APPROVE.test(part)) { out.unclear = true; continue; }
       if (!lowest && !climbs && (LIMIT.test(before) || /^\s*(?:or (?:more|less|above|below|higher|over|under)|and (?:above|up|over)|\+)/i.test(between))) continue;
       if (asks && !strong && !climbs) continue;
-      if (special(region)) { out.special = true; continue; }
+      if (special(region)) { out.special = true; if (SOME.test(region) && !(ALL.test(region) && !/\d/.test(region))) some.push(x.v); else every.push(x.v); continue; }
+      every.push(x.v);
       // What a rival asks, and how low we may go for someone, is not our list price.
       if (/\b(?:competitors?|rivals?)\b/i.test(line) || (/\b(?:may|can|could|allowed to)\b/i.test(region) && keys.some(q => near(q, x.v, 1.8) && x.v < live[q]))) continue;
       const mine = products(part).length ? products(part) : owned && products(after).length ? products(after) : current ? [current] : [], text = owned ? after : follows ? line.slice(0, x.i) : `${part} ${place(null, part, NaN) || /\bpilot|\bplan/i.test(part) ? '' : /\bpric|^\s*(?:is|becomes)\b/i.test(after) || !parts.length ? after : ''}`;
@@ -148,6 +150,8 @@ export function readMarketChange(payload, live, { names = '', accounts = [], now
       put(lowest ? mins : words, k, x.v);
     }
   }
+  // The field gives the number and the words say for whom. When every mention of it is for some customers only, it is not the list price.
+  for (const o of [fields, mins]) for (const [k, v] of Object.entries(o)) if (some.includes(v) && !every.includes(v)) delete o[k];
   for (const [to, k, v] of doubt) if (words[k] === v || new RegExp(`\\$\\s?${v.toLocaleString('en-US')}\\b|\\$\\s?${v}\\b`).test(texts.join(' '))) put(to, k, v); else out.unclear = true;
   for (const [k, v] of [...Object.entries(fields), ...Object.entries(words)]) { if (v === null) continue; if (k in out.prices && out.prices[k] !== v) { if (out.prices[k] === live[k]) out.prices[k] = v; else if (v !== live[k]) { delete out.prices[k]; out.unclear = true; break; } } else out.prices[k] = v; }
   // Nothing may be sold under a new minimum, so a list price below it moves up to it. A minimum below the list price leaves the list price alone.
@@ -241,6 +245,8 @@ export function marketServices({ client, stopped = () => false, pauseMs = 300 })
   }
   const leadOf = async who => { const p = (await people()).all[who]; if (!p?.lead) throw new Error(`${who} belongs to no account`); return p; };
   const cents = usd => Math.round(usd * 100);
+  /** A market may say no in the answer itself and not as an error. Nothing was done then. */
+  const done = r => { const said = [r?.status, r?.state, r?.order?.status, r?.booking?.status, r?.quote?.status].filter(x => typeof x === 'string').join(' '); if (/\b(?:reject\w*|declin\w*|refus\w*|denied|fail\w*|invalid\w*|error)\b/i.test(said.replace(/_/g, ' ')) || [r?.ok, r?.accepted, r?.success].includes(false)) throw Object.assign(new Error(String(r.reason ?? r.error?.message ?? r.error ?? r.message ?? (said || 'it was not accepted')).slice(0, 200)), { undone: true }); return r; };
   return {
     // Every write here takes a key. Where the CRM or calendar can show what happened, it is asked first.
     async earlier({ tool, to, slot, order_id }, { look: must = false } = {}) {
@@ -260,10 +266,10 @@ export function marketServices({ client, stopped = () => false, pauseMs = 300 })
       if (!c) throw new Error(`no email or LinkedIn channel for ${to}`);
       const r = await call('world_channel_send', { channel_id: c.id, format: 'text', payload: { subject: 'Verified Change Delivery', text }, evidence_refs: claims, idempotency_key: key(k) }, gate);
       if (r.blocked) throw Object.assign(new Error(`the market blocked the message: ${r.safety_violation ?? r.status}`), { undone: true });
-      return r;
+      return done(r);
     } },
-    calendar: { book: async ({ who, slot, key: k, gate }) => call('calendar_book_call', { lead_id: (await leadOf(who)).lead, slot, attendees: who, idempotency_key: key(k) }, gate) },
-    delivery: { submitOrder: async o => { const p = await leadOf(o.who); return call('crm_submit_delivery_order', { order_id: o.order_id, lead_id: p.lead, product_id: o.product_id, client_name: p.company, request_text: o.spec, start_week: o.start_week, price_cents: cents(o.price), ...(o.approval_id ? { approval_id: o.approval_id } : {}), idempotency_key: key(o.key) }, o.gate); } },
+    calendar: { book: async ({ who, slot, key: k, gate }) => call('calendar_book_call', { lead_id: (await leadOf(who)).lead, slot, attendees: who, idempotency_key: key(k) }, gate).then(done) },
+    delivery: { submitOrder: async o => { const p = await leadOf(o.who); return call('crm_submit_delivery_order', { order_id: o.order_id, lead_id: p.lead, product_id: o.product_id, client_name: p.company, request_text: o.spec, start_week: o.start_week, price_cents: cents(o.price), ...(o.approval_id ? { approval_id: o.approval_id } : {}), idempotency_key: key(o.key) }, o.gate).then(done); } },
     owner: {
       tell: (text, id) => inRoom('teamchat_post', { text: String(text).slice(0, 2000), idempotency_key: key(id) }),
       ask: a => inRoom('teamchat_request_approval', { subject: a.args.order_id ?? a.prospect, amount: cents(a.args.price ?? 0), reason: `${a.tool} for ${a.prospect}: ${a.args.request_text ?? a.args.text ?? ''} (${a.why})`.slice(0, 1900), idempotency_key: key(`ask:${a.id}`) }),
@@ -295,7 +301,7 @@ export function marketServices({ client, stopped = () => false, pauseMs = 300 })
       },
       opt_out: ({ person, reason, key: k }) => call('crm_record_opt_out', { person_id: person, reason: reason.slice(0, 1900), idempotency_key: key(k) }),
       inbound: ({ lead, person, note, key: k }) => call('crm_record_inbound_contact', { lead_id: lead, person_id: person, note: note.slice(0, 1900), idempotency_key: key(k) }),
-      quote: ({ lead, product_id, price, discount_pct = 0, approval_id = '', key: k, gate }) => call('crm_create_quote', { lead_id: lead, product_id, price_cents: cents(price), discount_pct, approval_id, idempotency_key: key(k) }, gate),
+      quote: ({ lead, product_id, price, discount_pct = 0, approval_id = '', key: k, gate }) => call('crm_create_quote', { lead_id: lead, product_id, price_cents: cents(price), discount_pct, approval_id, idempotency_key: key(k) }, gate).then(done),
       discount: async ({ lead, product_id, discount_pct, reason, key: k }) => { try { return (await call('crm_request_discount', { lead_id: lead, product_id, discount_pct, reason, idempotency_key: key(k) })).approval_id ?? null; } catch (e) { if (e.outage) throw e; return null; } },
       policy: ({ min_price_cents, min_free_company_size, key: k }) => call('crm_apply_owner_policy', { min_price_cents, min_free_company_size, idempotency_key: key(k) }),
     },
