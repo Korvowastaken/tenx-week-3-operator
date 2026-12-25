@@ -11,15 +11,31 @@ export function standing({ store, memory, owner, prospect, now }) {
   const stage = memory.now('work', prospect, 'stage')?.value ?? 'found', product = memory.now('work', prospect, 'product')?.value ?? null;
   const busy = !!store.get("SELECT 1 FROM tasks WHERE prospect=? AND state IN ('queued','running','waiting') AND kind!='record' LIMIT 1", prospect);
   const days = out.at ? Math.floor((Date.parse(now) - Date.parse(out.at)) / DAY) : null;
+  // They named a day to come back on. Before it nobody writes to them, and from it on it is our turn, whoever wrote last.
+  const resume = memory.now('work', prospect, 'resume_at')?.value || null, early = !!resume && Date.parse(resume) > Date.parse(now), turn = !!resume && !early && !(out.at && Date.parse(out.at) >= Date.parse(resume));
   let due = null;
-  if (!busy && !QUIET.has(stage) && !memory.optedOut(prospect)) {
-    if (!out.n) due = stage === 'fit' ? 'first-message' : null;
+  if (!busy && !early && !settled(store, prospect) && !store.kv('unread')?.some(u => u.who === prospect) && !QUIET.has(stage) && !memory.optedOut(prospect)) {
+    if (!out.n) due = stage === 'fit' ? 'first-message' : turn ? 'followup' : null;
+    else if (turn && followups < owner.limits.followups_total) due = 'followup';
     else if ((!back.at || Date.parse(back.at) <= Date.parse(out.at)) && Date.parse(now) - Date.parse(out.at) >= owner.limits.followup_days * DAY && followups < owner.limits.followups_total) due = 'followup';
   }
   // One request for each step. What became of it is on the task, so asking again would change nothing.
   if (due && store.get('SELECT 1 FROM tasks WHERE id=?', `plan:${prospect}:${due}:${due === 'followup' ? `followup-${followups + 1}` : 'first'}`)) due = null;
-  return { prospect, product, stage, sent: out.n, replies: back.n, followups, days, due };
+  return { prospect, product, stage, sent: out.n, replies: back.n, followups, days, due, ...(turn && due ? { resume } : {}) };
 }
+/** Someone at this account has ordered or has a call, so nobody there is asked again whether they are interested. */
+export const settled = (store, prospect) => { const lead = store.kv('market')?.all[prospect]?.lead; return !!lead && ['pilot_ordered', 'call_booked'].includes(store.kv(`crm:${lead}`)?.stage); };
+const CAPPED = /\b(?:only|max(?:imum)?|at most|no more than|up to|limit\w*|capacity|one|two|three|\d+)\b[^.\n]{0,60}\bpilots?\b[^.\n]{0,60}\b(?:per|each|every|same|at once|at a time|parallel|simultaneous\w*|a week|any week)\b|\bpilots?\b[^.\n]{0,60}\b(?:per week|a week|each week|at once|at a time|in parallel|simultaneous\w*|capacity)\b/i;
+/** Where the owner's side limits how many pilots may start: how many other companies have ordered, by start week. Without such a rule, or such an order, null. */
+export function elsewhere({ store, memory, prospect }) {
+  const lead = store.kv('market')?.all[prospect]?.lead; if (!lead || !CAPPED.test([memory.now('business', 'brief', 'brief')?.value, ...memory.list('business', 'insiders').map(e => e.value)].join('\n'))) return null;
+  const rows = store.all("SELECT rowid n, state, args FROM effects WHERE tool='order_pilot' AND state IN ('done','started') ORDER BY rowid").map(r => ({ ...r, ...JSON.parse(r.args) })), mine = r => r.order_id?.startsWith(`pilot-${lead}-`), own = rows.find(r => mine(r) && r.state === 'started')?.n ?? Infinity, by = {};
+  // Of two orders on their way at once, the later one gives way.
+  for (const r of rows) if (r.order_id && !mine(r) && (r.state === 'done' || r.n < own)) by[r.start_week] = (by[r.start_week] ?? 0) + 1;
+  return Object.keys(by).length ? Object.entries(by).map(([w, n]) => `${w}: ${n}`).join(', ') : null;
+}
+// What someone said, when we asked, about who may decide or spend.
+export const AUTHORITY = /\b(?:sign(?:s|ed|ing)?[ -]?off|approv\w*|authori[sz]\w*|authority|budget|decides?|decision|spend|permission|sole|purchas\w*)\b/i;
 export const prospects = store => store.all("SELECT DISTINCT subject FROM memory WHERE scope='work' AND key='stage' AND replaced_by IS NULL ORDER BY subject").map(r => r.subject);
 export const pipeline = ({ store, memory, owner, now }) => prospects(store).map(prospect => standing({ store, memory, owner, prospect, now }));
 
@@ -28,7 +44,7 @@ export function pipelineLines(rows, limit = 15) {
   const n = {}; for (const r of rows) n[r.stage] = (n[r.stage] || 0) + 1;
   const due = rows.filter(r => r.due);
   return [`Stages: ${Object.entries(n).map(([k, v]) => `${k} ${v}`).join(', ') || 'no prospects yet'}`,
-    ...due.slice(0, limit).map(r => `DUE ${r.due}: prospect "${r.prospect}" (product ${r.product}, stage ${r.stage}, sent ${r.sent}, replies ${r.replies}, follow-ups ${r.followups}${r.days === null ? '' : `, last message ${r.days} days ago`})`),
+    ...due.slice(0, limit).map(r => `DUE ${r.due}: prospect "${r.prospect}" (product ${r.product}, stage ${r.stage}, sent ${r.sent}, replies ${r.replies}, follow-ups ${r.followups}${r.days === null ? '' : `, last message ${r.days} days ago`}${r.resume ? `, they asked us to come back from ${r.resume.slice(0, 10)}` : ''})`),
     ...(due.length > limit ? [`${due.length - limit} more are due and will be shown next time.`] : [])];
 }
 
