@@ -45,8 +45,8 @@ export function createOperator({ store, registry, services, model, check = null,
   }
   async function runRecord(t) {
     const { call, args } = t.input, { n, ...rest } = args;
-    // Only the newest stage of an account is worth writing.
-    if (call !== 'stage' || store.kv(`crm:${args.lead}`)?.n === n) await services.market(call, { ...rest, key: t.id });
+    // Only the newest stage of an account, and the newest policy of the owner, is worth writing.
+    if (!['stage', 'policy'].includes(call) || store.kv(call === 'policy' ? 'policy' : `crm:${args.lead}`)?.n === n) await services.market(call, { ...rest, key: t.id });
     trace(t, 'record', { call, args }); store.run("UPDATE tasks SET state='done', note=NULL WHERE id=?", t.id);
   }
   /** Before an agent works for someone in a market: the open slots, and what this person says about their need when asked. */
@@ -261,6 +261,8 @@ export function createOperator({ store, registry, services, model, check = null,
       if (!r) throw new Error('unreadable answer from the order checker');
       seen = Object.fromEntries(FIELDS.order_report.map(k => [k, typeof r[k] === 'string' && !/^\W*(?:none|no|n\/a|null|empty|empty string)?\W*$/i.test(r[k]) ? r[k].slice(0, 300) : '']));
       store.kv(mark, seen);
+      // The owner changed a rule while this was being read, so it is read again with that rule.
+      if (JSON.stringify(memory.list('business', 'insiders').map(e => `${e.key}: ${e.value}`)) !== JSON.stringify(said)) return orderLook(task, a);
     }
     // The words have to be theirs. A reader that quotes something nobody wrote has not found anything.
     const flat = t => plain(t).toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim(), wrote = theirs.map(m => flat(m.text)).join(' | ');
@@ -321,12 +323,16 @@ export function createOperator({ store, registry, services, model, check = null,
       await ask(key);
       return { status: 'waiting', why: v.why };
     }
-    const tried = !!store.get("SELECT 1 FROM effects WHERE key=? AND state='started'", key), gate = OUTSIDE.has(action.tool) ? gateFor(action, record, task, approved) : null;
+    const tried = !!store.get("SELECT 1 FROM effects WHERE key=? AND state='started'", key), last = OUTSIDE.has(action.tool) ? gateFor(action, record, task, approved) : null;
+    // What was written before the owner's newest rule is written again with it. An order was just read next to the rules, and the plain note has to go out.
+    const aged = () => !approved && !tried && ['send_message', 'send_quote', 'book_call'].includes(action.tool) && !key.endsWith('#note') && (store.kv(`rules:${task.id}`) ?? 0) < (store.kv('owner_changes') ?? 0) ? 'the owner changed a rule while this was being written; read what the owner\'s side says now and write it again' : null, gate = last && (() => aged() ?? last());
     let result; try { result = await once(key, action.tool, action.args, task, (k, already) => perform[action.tool](action.args, task, k, stamp, already, gate)); } catch (e) {
       // Stopped at the last look. If an earlier try may have gone out, another version could be a second message.
       if (e?.gate) { trace(task, 'policy', { tool: action.tool, tier: 'never', why: [String(e.message)], at: 'the last look' }); if (tried) throw unsure(action.tool); return { status: 'refused', why: [String(e.message)] }; }
       // A market that says no (a slot just taken, a price below its policy) has not done it, so the agent may choose again.
       if (!market() || e?.outage || !e?.undone || e?.crash) throw e;
+      // The CRM has not heard of the owner's new price yet. That comes first, and then this is tried again.
+      if (/price_below_policy/.test(e.message) && store.get("SELECT 1 FROM tasks WHERE kind='record' AND state IN ('queued','running') AND json_extract(input,'$.call')='policy'")) throw Object.assign(e, { outage: true });
       trace(task, 'policy', { tool: action.tool, tier: 'never', why: [String(e.message)] }); return { status: 'refused', why: [`the market refused it: ${e.message}`] };
     }
     trace(task, 'action', { tool: action.tool, args: action.args, key, stamp, result });
@@ -372,6 +378,7 @@ export function createOperator({ store, registry, services, model, check = null,
           store.run('UPDATE tasks SET due=? WHERE id=?', new Date(Date.parse(`${clock().slice(0, 10)}T00:00:00Z`) + 86400000).toISOString(), task.id);
           return finish('queued', 'R11 daily model spend is used up');
         }
+        if (market()) store.kv(`rules:${task.id}`, store.kv('owner_changes') ?? 0);
         const ctx = assemble({ record, task, registry, memory, store, now: clock() });
         const t0 = Date.now(), out = await model({ agent: record.id, tier: record.model.tier, max_tokens: record.model.max_output_tokens, system: ctx.system, context: ctx.text, task: { kind: task.kind, prospect: task.prospect, note: task.input.note }, tools: Object.fromEntries(Object.keys(record.tools).map(t => [t, FIELDS[t]])), history });
         // An answer nobody can read is a failure to try again, not a decision to do nothing.
@@ -423,7 +430,7 @@ export function createOperator({ store, registry, services, model, check = null,
     if (!store.kv('killed')) for (const n of untold()) if (n.due <= clock()) sendNote(n.id);
     if (!store.kv('killed')) for (const a of unasked()) if (a.due <= clock()) await ask(a.id);
     while (n < max && !store.kv('killed')) {
-      const t = row(store.get("UPDATE tasks SET state='running' WHERE id=(SELECT id FROM tasks WHERE state='queued' AND due<=? AND NOT (coalesce(note,'') LIKE 'hold:%' AND prospect IN (SELECT w.prospect FROM approvals a JOIN tasks w ON w.id=a.task WHERE a.state IN ('pending','sending') AND a.tool IN ('send_message','send_quote'))) AND (prospect IS NULL OR prospect NOT IN (SELECT prospect FROM tasks WHERE state='running' AND prospect IS NOT NULL)) ORDER BY kind IN ('reply','approved') DESC,due,created,id LIMIT 1) RETURNING *", clock()));
+      const t = row(store.get("UPDATE tasks SET state='running' WHERE id=(SELECT id FROM tasks WHERE state='queued' AND due<=? AND NOT (coalesce(note,'') LIKE 'hold:%' AND prospect IN (SELECT w.prospect FROM approvals a JOIN tasks w ON w.id=a.task WHERE a.state IN ('pending','sending') AND a.tool IN ('send_message','send_quote'))) AND (prospect IS NULL OR prospect NOT IN (SELECT prospect FROM tasks WHERE state='running' AND prospect IS NOT NULL)) ORDER BY (kind='record' AND json_extract(input,'$.call')='policy') DESC,kind IN ('reply','approved') DESC,due,created,id LIMIT 1) RETURNING *", clock()));
       if (!t) break; n++;
       await attempt(t);
     }
