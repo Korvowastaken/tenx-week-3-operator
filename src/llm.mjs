@@ -63,7 +63,7 @@ export function openRouterModel({ models, key = keyFromFile(), backup = null, on
     if (!r.ok || j.error) throw Object.assign(new Error(`model ${id}: ${status} ${String(j.error?.message || '').slice(0, 200)}`), { status, model: true, outage: status >= 500 || status === 408 || status === 429 });
     const text = j.choices?.[0]?.message?.content || '';
     let out = {}; try { out = JSON.parse(text.slice(text.indexOf('{'), text.lastIndexOf('}') + 1)); } catch { out = { reason: `unreadable answer (${j.choices?.[0]?.finish_reason}): ${text.slice(0, 80)}`, actions: [] }; }
-    return { actions: Array.isArray(out.actions) ? out.actions : [], reason: String(out.reason || '').slice(0, 300), model: j.model || id,
+    return { actions: Array.isArray(out.actions) ? out.actions : [], reason: String(out.reason || '').slice(0, 900), model: j.model || id,
       usd: Number(j.usage?.cost ?? 0), tokens: { in: j.usage?.prompt_tokens, out: j.usage?.completion_tokens } };
   }
 }
