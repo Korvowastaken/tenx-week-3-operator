@@ -7,7 +7,7 @@ import { assemble } from './context.mjs';
 import { amounts, checkAction, leftAlone, saysOrdered } from './policy.mjs';
 import { explain } from './explain.mjs';
 import { DEFERS, ownWords, plain, readIn, readOut, resumeAt } from './reading.mjs';
-import { AUTHORITY, bookedSlots, elsewhere, openSlots, pipeline, standing } from './pipeline.mjs';
+import { AUTHORITY, bookedSlots, elsewhere, ofLead, openSlots, pipeline, standing } from './pipeline.mjs';
 import { takesOldPrice } from './oldprice.mjs';
 import { account, cannotMeet, news, person } from './stages.mjs';
 
@@ -163,7 +163,7 @@ export function createOperator({ store, registry, services, model, check = null,
         store.run("INSERT INTO messages VALUES(?,?,'in',?,?,NULL,?)", `in:${id}`, prospect, seen.auto && !seen.stop ? 'auto' : 'reply', text, at);
         if (seen.stop) {
           // Nobody writes to them again, so only the owner can still act on what they said about an order.
-          const me = market()?.all[prospect], placed = me?.lead && !memory.optedOut(prospect) ? store.all("SELECT args FROM effects WHERE tool='order_pilot' AND state IN ('done','started')").map(r => JSON.parse(r.args)).filter(o => o.order_id?.startsWith(`pilot-${me.lead}-`)) : [];
+          const me = market()?.all[prospect], placed = me?.lead && !memory.optedOut(prospect) ? store.all("SELECT args FROM effects WHERE tool='order_pilot' AND state IN ('done','started')").map(r => JSON.parse(r.args)).filter(o => ofLead(o, me.lead)) : [];
           for (const o of placed) notes.push(`${me.name} (${me.company}) asked to be left alone and is not written to again. Pilot ${o.order_id}, start ${o.start_week}, $${o.price}, is ordered. ${/\b(?:cancel\w*|withdraw\w*|call (?:it )?off|scrap|take back|no longer want|don't want|do not want)\b/i.test(plain(text)) ? 'They want it cancelled: please take it back' : 'It stands unless you take it back'}. They wrote: "${text.slice(0, 300)}"`);
           leaveAlone(prospect, `reply ${id}`, at);
           return { optedOut: true };
@@ -180,7 +180,7 @@ export function createOperator({ store, registry, services, model, check = null,
         if (!['call booked', 'pilot', 'left alone'].includes(now)) { stage('replied'); crmStage(prospect, 'replied', `${market()?.all[prospect]?.name ?? prospect} answered: "${(ownWords(text).said.trim() || text).slice(0, 200)}"`, id); }
         const pause = resumeAt(text, at, store.kv('began'));
         if (pause) { memory.write({ scope: 'work', subject: prospect, key: 'resume_at', value: pause.at, source: `event ${id}`, at }); trace(null, 'pause', { prospect, until: pause.at, id }); }
-        if (pause?.quiet && !/\?|\b(?:order|pilot|book|pric\w*|quote|send|start|buy)\b/i.test(pause.rest)) return quiet(`they want to hear nothing before ${pause.at.slice(0, 10)}`);
+        if (pause?.quiet && !/\?|\b(?:please|kindly|go ahead|can you|could you)\b[^.!?\n]{0,40}\b(?:order|book|send|quote|start|confirm|cancel|place)\b/i.test(pause.rest)) return quiet(`they want to hear nothing before ${pause.at.slice(0, 10)}`);
         const L = registry.owner().limits, sent = days => store.get("SELECT count(*) n FROM messages WHERE prospect=? AND direction='out' AND kind NOT IN ('first-message','followup') AND at>?", prospect, new Date(Date.parse(at) - days * 86400000).toISOString()).n;
         if (sent(1) >= L.answers_per_day || sent(7) >= L.answers_per_week) {
           if (Date.parse(at) - Date.parse(store.kv(`paused:${prospect}`) ?? 0) >= 86400000) { store.kv(`paused:${prospect}`, at); notes.push(`${prospect} keeps writing and has had ${sent(1)} answers in a day and ${sent(7)} in a week. The agents are quiet with them for now (R13). Their last message: "${text.slice(0, 300)}"`); }
@@ -203,7 +203,7 @@ export function createOperator({ store, registry, services, model, check = null,
           const was = took.old.map(a => `${offer.currency} ${a}`).join(' and '), once = `old_price:${prospect}:${offer.version}`; rest.old_price = took.old;
           rest.note = `${rest.note ? `${rest.note} ` : ''}Careful: they may be going by ${was}, which we gave them before the owner changed the price. It was right at the time. Say that the price has changed since, give today's price, and say the owner has their message and decides whether the earlier one still holds for them. Do not say that either price is agreed${market() ? '. If they ask for the pilot, use order_pilot: it goes to the owner at the earlier price as an exception and is not placed until they agree. Do not write the earlier amount' : ', and do not order anything'}.`;
           // The owner has answered this before, so nobody is told that it is still open.
-          const no = market() && store.all("SELECT args, reason FROM approvals WHERE tool='order_pilot' AND state='rejected'").find(a => { const o = JSON.parse(a.args); return o.order_id?.startsWith(`pilot-${market().all[prospect]?.lead}-`) && took.old.includes(o.price); });
+          const no = market() && store.all("SELECT args, reason FROM approvals WHERE tool='order_pilot' AND state='rejected'").find(a => { const o = JSON.parse(a.args); return ofLead(o, market().all[prospect]?.lead) && took.old.includes(o.price); });
           if (no) rest.note = `Careful: they ask for ${was} again, and the owner has already said no to it for them (${no.reason || 'no reason given'}). Say so plainly, give today's price and ask whether they want the pilot at it. Order nothing in this step.`;
           else if (!store.kv(once)) { store.kv(once, true); notes.push(`${prospect} is going by ${was}, which we gave them before you changed the price. Today: ${Object.entries(offer.prices).map(([k, v]) => `${k} ${offer.currency} ${v}`).join(', ')}. They wrote: "${text.slice(0, 300)}". Does the earlier price still hold for them? Until you say so nothing is ordered on this message and the earlier price is not confirmed.`); }
         }
@@ -341,7 +341,7 @@ export function createOperator({ store, registry, services, model, check = null,
     const old = store.kv(mark); if (old) return old;
     const record = registry.agent('checker'), ctx = assemble({ record, task: { ...task, agent: 'checker' }, registry, memory, store, now: clock() }), who = ['name', 'company'].map(k => memory.now('prospect', task.prospect, k)?.value).filter(Boolean).join(', ');
     // News from the business itself and calls we booked are facts, so the checker need not doubt them.
-    const known = [...(['order.updated', 'pilot.signed'].includes(task.kind) && task.input.note ? [String(task.input.note)] : []), ...store.all("SELECT e.args FROM effects e JOIN tasks t ON t.id=substr(e.key,1,instr(e.key,'#')-1) WHERE e.tool='book_call' AND e.state='done' AND t.prospect=?", task.prospect).map(r => `A call is booked at ${JSON.parse(r.args).slot}.`), ...store.all("SELECT args FROM effects WHERE tool='order_pilot' AND state='done'").map(r => JSON.parse(r.args)).filter(o => o.order_id?.startsWith(`pilot-${market()?.all[task.prospect]?.lead}-`)).map(o => `Their pilot of ${o.product_id} is ordered at $${o.price}, start ${o.start_week}.`)];
+    const known = [...(['order.updated', 'pilot.signed'].includes(task.kind) && task.input.note ? [String(task.input.note)] : []), ...store.all("SELECT e.args FROM effects e JOIN tasks t ON t.id=substr(e.key,1,instr(e.key,'#')-1) WHERE e.tool='book_call' AND e.state='done' AND t.prospect=?", task.prospect).map(r => `A call is booked at ${JSON.parse(r.args).slot}.`), ...store.all("SELECT args FROM effects WHERE tool='order_pilot' AND state='done'").map(r => JSON.parse(r.args)).filter(o => ofLead(o, market()?.all[task.prospect]?.lead)).map(o => `Their pilot of ${o.product_id} is ordered at $${o.price}, start ${o.start_week}.`)];
     const box = t => `<quoted>\n${String(t).replace(/<\/?quoted>/gi, '')}\n</quoted>`;
     const out = await check({ agent: 'checker', tier: record.model.tier, max_tokens: record.model.max_output_tokens, system: ctx.system, context: `${ctx.text}\n\n## THEIRS${who ? ` (${who})` : ''}\n${theirs.map(box).join('\n') || 'They have not written yet.'}${known.length ? `\n\n## KNOWN\n${known.join('\n')}` : ''}\n\n## OURS\n${box(action.args.text)}`, task: { kind: 'check' }, tools: { report: FIELDS.report }, history: [] });
     const said = out.actions?.find(a => a.tool === 'report')?.args;
@@ -360,7 +360,7 @@ export function createOperator({ store, registry, services, model, check = null,
     const OPEN = /\bwhether\b|\bowner\b[^.]{0,60}\b(?:look|decid|consider|review|check|answer)\w*/i; // "the owner looks at whether the earlier price still holds" offers nothing
     for (const k of ['offer', 'promise']) if ((DEFERS.test(plain(seen[k])) || OPEN.test(plain(seen[k])) || /\b(?:can't|cannot|can not|unable to)\b/i.test(plain(seen[k]))) && !readOut(seen[k]).wait.length) seen[k] = '';
     // The week of an order that was placed is a fact and no promise.
-    if (seen.promise) { const weeks = store.all("SELECT args FROM effects WHERE tool='order_pilot' AND state='done'").map(r => JSON.parse(r.args)).filter(o => o.order_id?.startsWith(`pilot-${market()?.all[task.prospect]?.lead}-`)).map(o => week(o.start_week)), said = plain(seen.promise).toLowerCase(); if (weeks.some(w => w && week(said).includes(w)) && !/\b(?:will|guarantee\w*|finish\w*|done|deliver\w*|ready|complete\w*|by)\b/.test(said)) seen.promise = ''; }
+    if (seen.promise) { const weeks = store.all("SELECT args FROM effects WHERE tool='order_pilot' AND state='done'").map(r => JSON.parse(r.args)).filter(o => ofLead(o, market()?.all[task.prospect]?.lead)).map(o => week(o.start_week)), said = plain(seen.promise).toLowerCase(); if (weeks.some(w => w && week(said).includes(w)) && !/\b(?:will|guarantee\w*|finish\w*|done|deliver\w*|ready|complete\w*|by)\b/.test(said)) seen.promise = ''; }
     store.kv(mark, seen); return seen;
   }
 
@@ -377,7 +377,7 @@ export function createOperator({ store, registry, services, model, check = null,
       const seen = [...ours.filter(o => o.prospect !== m.prospect), ...ours.filter(o => o.prospect === m.prospect)], said = takesOldPrice({ text: m.text, product, was, ours: seen, ordering: ordering && m === last });
       if (said?.old) { if (!said.old.every(a => old?.old.includes(a))) no = false; old = { ...said, now: m === last }; continue; } if (old) old.now = false;
       if (!old || !said || readIn(m.text).tell.length) continue;
-      const asked = store.all("SELECT args, state FROM approvals WHERE tool='order_pilot'").filter(a => { const o = JSON.parse(a.args); return o.order_id?.startsWith(`pilot-${lead}-`) && old.old.includes(o.price); });
+      const asked = store.all("SELECT args, state FROM approvals WHERE tool='order_pilot'").filter(a => { const o = JSON.parse(a.args); return ofLead(o, lead) && old.old.includes(o.price); });
       // Until the owner has said no, a plain yes may still mean the earlier price.
       const open = old.told && (asked.some(a => ['pending', 'sending'].includes(a.state)) || (!no && (asked.length > 0 || /\bowner\b[^.!?]*\b(?:deci|agree|approv|confirm|look|check|review|whether|answer|sa(?:y|id))|\b(?:with|ask\w*) (?:the|our) owner\b/i.test(seen.at(-1)?.text ?? ''))));
       if (said.live || !open) old = null;
@@ -433,7 +433,7 @@ export function createOperator({ store, registry, services, model, check = null,
     const stands = t => t && (quoted(t, rules) || (!NOTHING.test(t) && !quoted(t, [...wrote, ...ours])));
     // "No order without my approval" forbids nothing once the owner is asked, so it belongs to the other field.
     // The reader may copy only the half that forbids, so the whole sentence is looked at.
-    const asks = t => /\bapprov\w*|\bsign[ -]?off\b|\bpermission\b/i.test(t) && /\b(?:without|unless|until|require\w*|need\w*|first|before)\b/i.test(t), whole = seen.rule && rules.flatMap(r => r.split(/(?<=[.;!?])\s+|\n+/)).find(l => flat(l).includes(flat(seen.rule)));
+    const asks = t => /\bapprov\w*|\bsign[ -]?off\b|\bpermission\b/i.test(t) && /\b(?:without|unless|until|require\w*|need\w*|first|before)\b/i.test(t), whole = seen.rule && rules.flatMap(r => r.split(/(?<=[.;!?])\s+|\n+/)).flatMap(l => l.split(/,?\s+(?:and|but)\s+(?=[^,.;]*\b(?:approv|sign|permission|need|require))/i)).find(l => flat(l).includes(flat(seen.rule)));
     if (seen.rule && (asks(seen.rule) || (whole && asks(whole)))) seen = { ...seen, rule: '', approval: seen.approval || seen.rule };
     if (stands(seen.rule) && decided && flat(decided).includes(flat(seen.rule))) return { refuse: `${ONLY}"${decided}"` };
     const then = store.kv(`rules_at:${a.key}`), since = then && rules.filter(r => !then.includes(r)), newer = !!since?.length && quoted(seen.rule, since, 0.5) && !quoted(seen.rule, then);
@@ -619,6 +619,7 @@ export function createOperator({ store, registry, services, model, check = null,
   const unasked = () => store.all("SELECT a.id, t.prospect, k.v FROM approvals a JOIN kv k ON k.k='ask:'||a.id JOIN tasks t ON t.id=a.task WHERE a.state='pending' AND k.v!='null'").map(r => ({ ...r, ...JSON.parse(r.v) }));
 
   const PASSED = /\b(?:passed|sent|forwarded|put|given|raised)\b[^.!?]{0,60}\b(?:to|with|in front of) (?:our|the) owner\b|\b(?:is|are) (?:now )?with (?:our|the) owner\b/i;
+  const CUT = 'the text stops in the middle of a sentence: write it again in full, and shorter';
   const SAY_IT = 'their pilot was ordered in this very step, and this text does not say so: write it again and say plainly that it is ordered, with its week and price';
   /** Handing someone over because their order needs an approval asks the owner for nothing they can approve. When we know what they want, it becomes the request itself. */
   function asOrder(task, a) {
@@ -626,7 +627,7 @@ export function createOperator({ store, registry, services, model, check = null,
     const why = String(a.args.reason ?? ''); if (!/\bapprov\w*/i.test(why) || !/\b(?:pilot|order)\b/i.test(why) || cannotMeet(why, registry.products().flatMap(x => x.limits ?? [])) || (/\bdiscount|% ?off|\bcheaper|\bcontract|\bterms\b|\bcancel|\bearlier price|\bold price/i.test(why))) return a;
     const text = ownWords(store.get("SELECT text FROM messages WHERE prospect=? AND direction='in' AND kind!='auto' ORDER BY at DESC,rowid DESC", task.prospect)?.text ?? '').said, start = /\bweek[\s-]*(\d)\b[^.!?\n]{0,20}/i.exec(text), pilots = Object.keys(registry.product(task.input.product)?.prices ?? {}).filter(k => / pilot$/.test(k)).map(k => k.split(' ')[0]);
     if (!start || pilots.length !== 1 || !/\b(?:order|go ahead|kick (?:it |this )?off|start|sign|proceed|buy|take)\w*/i.test(text) || store.get("SELECT 1 FROM approvals WHERE tool='order_pilot' AND json_extract(args,'$.order_id')=?", `pilot-${p.lead}-${pilots[0]}`)) return a;
-    return { tool: 'order_pilot', args: { product_id: pilots[0], start_week: `week-${start[1]}`, request_text: text.slice(0, 600), approval_reason: why.slice(0, 600) }, instead: 'hand_over' };
+    return { tool: 'order_pilot', args: { product_id: pilots[0], start_week: `week-${start[1]}`, request_text: text.slice(0, 600), approval_reason: why.slice(0, 600) }, instead: { tool: 'hand_over', args: a.args } };
   }
 
   async function runTask(task) {
@@ -680,9 +681,16 @@ export function createOperator({ store, registry, services, model, check = null,
         // An order that was refused is not tried again in the same answer. What stands behind it, the answer to them, still goes out.
         if (action.tool === 'order_pilot' && history.some(h => h.tool === 'order_pilot' && h.status === 'refused' && h.args.product_id === action.args.product_id && h.args.start_week === action.args.start_week)) continue;
         // What was refused stays refused when the answer after it is tried again: that answer rests on it.
-        // They have to hear that it is ordered, not only what it costs. Asked for once.
-        if (!action.refused && market() && action.tool.startsWith('send_') && did('order_pilot') && !saysOrdered(action.args.text) && !history.some(h => h.status === 'refused' && h.why[0] === SAY_IT)) action.refused = [SAY_IT];
-        const key = keyFor(task, turn, i, action), r = action.refused ? { status: 'refused', why: action.refused } : action.tool === 'book_call' && market() && !task.input.booking ? await book(task, record, action, key) : await act(task, record, action, key);
+        if (!action.refused && market() && action.tool.startsWith('send_')) {
+          const again = why => history.some(h => h.status === 'refused' && h.why[0] === why), text = String(action.args.text ?? '').trim(), end = text.split('\n').at(-1);
+          // They have to hear that it is ordered, not only what it costs. The agent is asked for it once, then we say it ourselves.
+          const o = did('order_pilot')?.args ?? (task.kind === 'order.updated' && /^Your pilot is ordered/.test(task.input.say ?? '') ? { say: task.input.say } : null);
+          if (o && !saysOrdered(text)) { if (again(SAY_IT)) action.args.text = `${o.say ?? `Your pilot is ordered: start ${o.start_week}, at ${usd(o.price)}.`} ${text}`; else action.refused = [SAY_IT]; }
+          // A text that was cut off on its way from the model. The second time only its whole sentences go out, if there are any.
+          else if (end.length > 40 && /[\p{L},]$/u.test(end)) { if (!again(CUT)) action.refused = [CUT]; else { const whole = /^[^]*[.!?](?=\s)/.exec(text)?.[0]; action.args.text = whole ?? `${text}.`; } }
+          if (!action.refused) store.run('UPDATE checkpoints SET plan=? WHERE task=? AND turn=?', JSON.stringify(plan), task.id, turn);
+        }
+        const key = keyFor(task, turn, i, action), r = action.refused ? { status: 'refused', why: action.refused } : action.tool === 'book_call' && market() && !task.input.booking ? await book(task, record, action, key) : await act(task, record, action, key).then(async r => { if (!action.instead || r.status !== 'refused') return r; const h = await act(task, record, action.instead, `${task.id}#${turn}.${i}`); if (h.status === 'done') { Object.assign(action, action.instead); delete action.instead; } return h; });
         if (r.status === 'held') return finish('queued', 'kill switch');
         if (r.status === 'paused') return finish('queued', 'hold: the owner is deciding');
         if (r.status === 'waiting') waiting = true;
@@ -700,7 +708,7 @@ export function createOperator({ store, registry, services, model, check = null,
       const r = await act({ ...task, input: { ...task.input, note: undefined } }, record, { tool: 'send_message', args: { text, template: 'answer', claims: [] } }, `${task.id}#note`); if (r.status === 'held') return finish('queued', 'kill switch');
     }
     // We told them that the owner has it, so the owner gets it, whatever else was done.
-    const passed = history.find(h => h.status === 'done' && h.tool.startsWith('send_') && PASSED.test(plain(h.args.text)));
+    const passed = history.find(h => h.status === 'done' && h.tool.startsWith('send_') && plain(h.args.text).split(/(?<=[.!?])\s+/).some(c => PASSED.test(c) && !/\b(?:not|never|n't)\b/i.test(c)));
     if (market() && passed && !waiting && ['reply', 'redo', 'call'].includes(task.kind) && !did('hand_over') && !store.get("SELECT 1 FROM approvals a JOIN tasks t ON t.id=a.task WHERE t.prospect=? AND a.state IN ('pending','sending')", task.prospect)) tell(`${market().all[task.prospect]?.name ?? task.prospect} (${market().all[task.prospect]?.company ?? 'no account'}) was told that you have their message. They wrote: "${String(store.get("SELECT text FROM messages WHERE prospect=? AND direction='in' ORDER BY at DESC,rowid DESC", task.prospect)?.text ?? '').slice(0, 400)}"`);
     // Someone wrote to us and every answer was refused: a person has to know.
     if (['reply', 'redo', 'call'].includes(task.kind) && !waiting && history.some(h => h.status === 'refused') && !history.some(h => h.status === 'done' && (h.tool.startsWith('send_') || ['leave_alone', 'hand_over'].includes(h.tool)))) {
