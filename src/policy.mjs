@@ -48,14 +48,16 @@ export function checkAction({ action, record, task, owner, product, memory, stor
       const live = new Set(Object.values(product.prices)), lead = market?.all[task.prospect]?.lead;
       // What this account really ordered at an earlier price, by the owner's exception, may be named to them.
       const ordered = lead ? store.all("SELECT args FROM effects WHERE tool='order_pilot' AND state='done'").map(r => JSON.parse(r.args)).filter(o => o.order_id?.startsWith(`pilot-${lead}-`)) : [];
-      for (const o of ordered) live.add(o.price);
+      // Only where the text speaks of that order. Of another product, or as what a pilot costs, it is a wrong price like any other.
+      const titles = (product.delivers ?? '').split('; ').map(d => /^([a-z][\w-]*): ([^(.]+)/.exec(d)).filter(Boolean), names = (c, d) => new RegExp(`\\b(?:${d[1].replace(/-/g, '[ -]?')}|${d[2].trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&')})\\b`, 'i').test(c);
+      const ofOrder = a => ordered.some(o => o.price === a && String(args.text).split(/(?<=[.!?;])\s+|\n+/).filter(c => amounts(c).includes(a)).every(c => /\b(?:order(?:ed)?|placed|approved|agreed|confirmed|booked|your pilot)\b/i.test(c) && !/\?\s*$|\bcosts?\b|\blist price\b|\btoday\b|\bprice (?:is|of)\b/i.test(c) && !titles.some(d => d[1] !== o.product_id && names(c, d))));
       const heard = market ? store.all("SELECT direction, text FROM messages WHERE prospect=? AND kind!='auto' ORDER BY at DESC, rowid DESC", task.prospect) : [], theirs = [...heard.filter(m => m.direction === 'in').map(m => m.text), memory.now('prospect', task.prospect, 'when_asked')?.value ?? ''].join('\n');
       // What the text gives as a price. In a market that leaves out an earlier price told as past, their own figures, and what we say no to.
       const said = market ? given(args.text, { was: store.kv('was_prices') ?? {}, theirs, prices: product.prices, facts: product.evidence.map(e => e.claim).join('\n') }) : args.text;
       // Only a quote may state a price of its own, and the quote check below ties that price to the live one.
-      const wrong = [...new Set([...amounts(said), ...(market ? [] : bare(said)), ...(tool === 'send_message' && args.price != null ? [Number(args.price)] : [])])].filter(a => !live.has(a) && !(tool === 'send_quote' && a === Number(args.price)));
+      const wrong = [...new Set([...amounts(said), ...(market ? [] : bare(said)), ...(tool === 'send_message' && args.price != null ? [Number(args.price)] : [])])].filter(a => !live.has(a) && !ofOrder(a) && !(tool === 'send_quote' && a === Number(args.price)));
       if (market) {
-        const off = misplaced(said, product, tool === 'send_quote' ? String(args.item ?? '').replace(/^price /i, '') : null, { quoted: tool === 'send_quote' ? Number(args.price) : null, talk: heard.slice(0, 4).map(m => m.text) }).filter(a => !ordered.some(o => o.price === a) && !wrong.includes(a));
+        const off = misplaced(said, product, tool === 'send_quote' ? String(args.item ?? '').replace(/^price /i, '') : null, { quoted: tool === 'send_quote' ? Number(args.price) : null, talk: heard.slice(0, 4).map(m => m.text) }).filter(a => !ofOrder(a) && !wrong.includes(a));
         if (off.length) raise('never', `R4 ${off.join(', ')} is not the price of what this sentence names. Today: ${Object.entries(product.prices).map(([k, v]) => `${k} $${v}${product.per?.[k] ? ` per ${product.per[k]}` : ''}`).join(', ')}. Name the product beside each price`);
         if (tool === 'send_quote' && !amounts(said).includes(Number(args.price))) raise('never', 'R4 the text of a quote has to give the price that is quoted');
         const placed = claims(args.text, DONE.order); if (!ordered.length && placed.length) raise('never', 'R9 no pilot is placed for them yet, so do not say that it is');
