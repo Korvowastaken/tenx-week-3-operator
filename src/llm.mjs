@@ -10,8 +10,9 @@ send_message: text, template (one of the approved templates; "answer" for a repl
 send_quote: a price for one team: item (a price name from the offer), price (number), discount_pct (0 unless the owner allowed one), text.
 book_call: slot, as a date and time such as 2027-01-05T15:00. remember: key, value (a fact the person told us). promise: id, text (something we said we would do). set_stage: stage (found, fit, not fit, contacted, replied, call booked, pilot, closed, left alone).
 assign_task: agent (outreach), kind (first-message or followup), prospect, product. Assign only work shown as DUE, one task per prospect.
-forecast: measure, value (a number), by (a date), why. report_to_owner: text. report: one string for each of its fields, empty when there is nothing to report.
+forecast: measure, value (a number), by (a date), why. report_to_owner: text. report and order_report: one string for each of its fields, empty when there is nothing to report.
 leave_alone: no fields; this person is never written to again. submit_order: pilot, change (a number), spec.
+order_pilot: product_id, start_week, request_text (what they want done), approval_reason (only when a rule of the owner's side asks for approval of this order: that rule). hand_over: reason (the concrete business reason the owner needs). set_stage may carry a reason.
 Never write a price, number or fact about the product that the offer does not give.`;
 
 /** Statuses that mean the key or the account, not the service. */
