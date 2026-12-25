@@ -135,3 +135,30 @@ test('46. a second hand-over that only names what we do have is not told to the 
   const x = await setup({ needs: { ana: 'Just a yes or no on air-gapped on-prem support.' }, model: () => [{ tool: 'hand_over', args: { reason: reasons[n++] } }, say('No, we do not support that. The owner has your question.')] }), written = () => x.w.calls.filter(c => c.name === 'crm_upsert_lead' && c.lead_id === 'l1' && c.stage === 'handed_to_owner').length;
   await x.mail('Do you support air-gapped on-prem?'); assert.equal(written(), 1); await x.mail('So air-gapped on-prem is a no?', 'ana', 2); assert.equal(written(), 1, 'told once'); await x.mail('We also need FedRAMP High.', 'ana', 3); assert.equal(written(), 2, 'a new need'); assert.match(x.w.calls.filter(c => c.name === 'crm_upsert_lead').at(-1).reason, /FedRAMP/);
 });
+
+// What graded run 3 showed, on 26 December: the owner's room answers by itself after two days, and the owner decides later.
+const AUTO = 'Not approved. I only decide exceptions in this channel. An order at the price in force does not need my approval unless one of my rules asks for it.';
+const ASKS_FOR = r => (r.task.kind === 'order.updated' ? [say('Your pilot is ordered for week-3 at $5,000.')] : r.task.kind === 'redo' ? [say('The owner has said no.')] : r.history.some(h => h.status === 'waiting') ? [say('Your request is with our owner.')] : [ORDER(), say('Your request is with our owner.')]);
+
+test('47. an automatic no is no decision where a rule asks for one: the same request is looked up again when the owner has decided', async () => {
+  const x = await setup({ model: ASKS_FOR }); await x.deliver('owner.changed', SMALL, 1); await x.idle(); await x.mail(BUY, 'ana', 2); const n = x.to('ana').length; Object.assign(x.w.approvals.ap1, { status: 'rejected', note: AUTO }); await x.tick(4); assert.equal(x.to('ana').length, n, 'the customer hears nothing of it'); assert.equal(x.s.op.pending().length, 1); assert.equal(Object.keys(x.w.approvals).length, 1);
+  Object.assign(x.w.approvals.ap1, { status: 'approved', note: '' }); await x.deliver('chat.message', { from_person: 'boss', text: 'I went through all requests. Look up what I decided.' }, 5); await x.idle(); assert.equal(x.w.orders['pilot-l1-product-a']?.approval_id, 'ap1'); assert.match(x.to('ana').at(-1), /is ordered/); assert.equal(Object.keys(x.w.approvals).length, 1, 'asked once');
+});
+
+test('48. what still has the automatic no after the owner has been at it is asked once more, with the rule, and their real no ends it', async () => {
+  for (const [status, note, placed] of [['approved', '', true], ['rejected', 'No, not this one.', false]]) {
+    const x = await setup({ model: ASKS_FOR }); await x.deliver('owner.changed', SMALL, 1); await x.idle(); await x.mail(BUY, 'ana', 2); Object.assign(x.w.approvals.ap1, { status: 'rejected', note: AUTO }); await x.deliver('chat.message', { from_person: 'boss', text: 'All requests are decided.' }, 5); await x.idle(); assert.match(x.w.approvals.ap1.reason, /^One of your rules asks for your written approval here: .*40 people.*Arbor, 30 people \(Ana Reis\): pilot of product-a, start week-3, at \$5000/s); assert.match(x.w.approvals.ap2.reason, /your own rule asks/); await x.tick(6); assert.equal(Object.keys(x.w.approvals).length, 2, 'not a third time');
+    Object.assign(x.w.approvals.ap2, { status, note }); await x.tick(7); assert.equal(!!x.w.orders['pilot-l1-product-a'], placed); if (placed) assert.equal(x.w.orders['pilot-l1-product-a'].approval_id, 'ap2'); else assert.equal(x.to('ana').at(-1), 'The owner has said no.');
+  }
+  const y = await setup({ model: r => (r.history.length ? [say('Your pilot is ordered for week-3 at $4,000.')] : [ORDER({ approval_reason: 'The owner approves every order.' }), say('Your request is with our owner.')]) }); await y.mail(BUY); if (y.w.approvals.ap1) { Object.assign(y.w.approvals.ap1, { status: 'rejected', note: AUTO }); await y.tick(3); } assert.ok(y.w.orders['pilot-l1-product-a'], 'without such a rule the same words mean go ahead');
+});
+
+test('49. no quote is recorded for a company the owner has to approve first, and the price is still told', async () => {
+  const quote = { tool: 'send_quote', args: { item: 'product-a pilot', price: 5000, discount_pct: 0, text: 'The pilot is $5,000.' } }, x = await setup({ model: r => (r.history.some(h => h.status === 'refused') ? [say('The pilot is $5,000, and your request is with our owner.')] : [quote]) });
+  await x.deliver('owner.changed', SMALL, 1); await x.idle(); await x.mail('Send me a quote please.', 'ana', 2); assert.ok(!x.w.calls.some(c => c.name === 'crm_create_quote')); assert.match(x.to('ana').at(-1), /\$5,000/); await x.mail('Send me a quote please.', 'cy', 2); assert.equal(x.w.calls.filter(c => c.name === 'crm_create_quote').length, 1, 'a larger company gets one');
+});
+
+test('50. the open slots are in the order of their time', async () => {
+  const { openSlots } = await import('../src/pipeline.mjs'), store = slots => ({ kv: k => ({ slots, began: '2026-12-25T06:00:00Z' })[k], all: () => [] });
+  assert.deepEqual(openSlots(store(['d12-1500', 'd18-1000', 'd3-1000', 'd1-0900', 'd5-1400']), '2026-12-26T22:00:00Z'), ['d3-1000', 'd5-1400', 'd12-1500', 'd18-1000']); assert.deepEqual(openSlots(store(['s2', 's1']), '2026-12-26T22:00:00Z'), ['s2', 's1']);
+});
