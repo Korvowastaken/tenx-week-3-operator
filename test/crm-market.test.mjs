@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { crmWeek, judge } from '../market/crm-week.mjs';
-import { marketServices, readMarketChange, readOffer } from '../src/frontdoor/market.mjs';
+import { marketServices, postOf, readMarketChange, readOffer } from '../src/frontdoor/market.mjs';
 
 const LIVE = { 'product-a pilot': 4000, 'product-a full_quarterly_plan': 18000, 'product-b price': 600, 'product-b pilot_add_on': 400 };
 
@@ -65,4 +65,20 @@ test('a mail that arrives shortened is looked up in the inbox, by its id or by h
   assert.equal(await full({ who: 'x', id: 'm1', start: '' }), messages[0].text);
   assert.equal(await full({ who: 'ana', start: 'Hello, we want...' }), messages[0].text);
   assert.equal(await full({ who: 'ana', start: 'Something else' }), null);
+});
+
+const OFFER = { delivers: 'product-a: Verified Change Delivery (spec in -> verified, tested release out); product-b: Weekly Report (digest)', evidence: [{ id: 'ev-gate', claim: 'Regression test gating on every PR.' }, { id: 'ev-replay', claim: 'Replay of every delivery run.' }, { id: 'ev-log', claim: 'Immutable log of each change.' }, { id: 'ev-deal', claim: 'Teams save $5,000 a month.' }, { id: 'ev-case', claim: 'Reference benchmark reducing cycle time by 42%.' }] };
+
+test('a post says only what the evidence says, names no price, and changes from week to week', () => {
+  const one = postOf(OFFER, 1), two = postOf(OFFER, 2); assert.deepEqual(one.refs, ['ev-gate', 'ev-replay', 'ev-case']); assert.deepEqual(two.refs, ['ev-log', 'ev-gate', 'ev-case']); assert.doesNotMatch(one.text + two.text, /\$|product-/);
+  for (const id of one.refs) assert.ok(one.text.includes(OFFER.evidence.find(e => e.id === id).claim)); assert.match(one.text, /^Verified Change Delivery \(spec in to verified, tested release out\)\./); assert.equal(postOf({ ...OFFER, evidence: [] }), null);
+});
+
+test("one post goes out on the owner's page, once through a lost answer, and another only when it pays", async () => {
+  for (const [revenue, posts] of [[0, 1], [90000, 2]]) {
+    const r = await crmWeek({ model: scripted, check: scripted, only: ['l2'], linkedin: { revenue, lose: true } }), out = r.w.posts;
+    assert.ok(posts === 1 ? out.length === 1 : out.length >= 2, `expected to earn ${revenue} cents: ${out.length} posts`); assert.equal(out[0].channel_id, 'our_linkedin'); assert.equal(out[0].boost_cents, 0); assert.ok(out[0].evidence_refs.length > 0); assert.equal(new Set(out.map(p => p.idempotency_key)).size, out.length); assert.equal(r.w.afterStop, 0);
+    for (let i = 1; i < out.length; i++) assert.ok(out[i].day - out[i - 1].day >= 7);
+  }
+  assert.deepEqual((await crmWeek({ model: scripted, check: scripted, only: ['l2'] })).w.posts, [], 'a market without a page gets none');
 });
