@@ -267,7 +267,7 @@ export function marketServices({ client, stopped = () => false, pauseMs = 300 })
         const m = messages.find(m => id && [m.id, m.message_id, m.event_id].includes(id)) ?? messages.find(m => head && [m.from, m.from_person, m.person_id, m.sender].includes(who) && String(text(m) ?? '').startsWith(head));
         return m ? text(m) ?? null : null;
       },
-      approval: async id => (await call('teamchat_get_approval', { approval_id: id })).approval,
+      approval: async id => { const r = await call('teamchat_get_approval', { approval_id: id }); return r?.approval ?? r; },
       ask: async (who, text, gate, limitMs) => (await question(who, text, gate, limitMs)).reply,
       question: p => (p.lead ? NEED : QUESTION),
       // Records in the CRM. Each is written under a fixed key, so a repeat changes nothing.
