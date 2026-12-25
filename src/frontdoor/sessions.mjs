@@ -10,7 +10,7 @@ import { openFactory } from '../factory.mjs';
 import { applyChange } from '../change.mjs';
 import { wantsStop } from '../reading.mjs';
 import { amounts } from '../policy.mjs';
-import { fitOwner, freeSize, pilotOf, postOf, readMarketChange, readOffer, setPrices, writeOffer } from './market.mjs';
+import { fitOwner, freeSize, ownSide, pilotOf, postOf, smallSize, readMarketChange, readOffer, setPrices, writeOffer } from './market.mjs';
 import { parse, stringify } from 'yaml';
 
 const str = { type: 'string' }, obj = (properties, required = []) => ({ type: 'object', properties, required, additionalProperties: true });
@@ -83,18 +83,19 @@ export function createDesk({ home, registryRoot, model, check = null, connect, v
     s.product = named => { const live = s.registry.products(); return live.find(p => p.id === named)?.id ?? live.find(p => p.id === 'delivery-harness')?.id ?? live[0]?.id; };
     s.readChange = payload => { const o = s.registry.product('market-offer'); return readMarketChange(payload, o.prices, { names: o.delivers, accounts: Object.values(store.kv('market')?.all ?? {}).map(p => p.company), now: store.kv('clock'), began: store.kv('began') }); };
     /** Put the owner's numbers in force at this moment. Returns what changed. */
-    s.inForce = ({ prices, min = null, size = null }, id) => {
+    s.inForce = ({ prices, min = null, size = null, small = null }, id) => {
+      if (small) store.kv('small_size', small);
       const live = s.registry.product('market-offer').prices, were = store.kv('was_prices') ?? {}; for (const [k, v] of Object.entries(prices)) if (live[k] !== v) were[k] = [...new Set([...(were[k] ?? []), live[k]])]; store.kv('was_prices', were);
       store.kv('changed_prices', { ...store.kv('changed_prices'), ...prices }); const said = setPrices(path.join(dir, 'registry'), prices); if (min != null) store.kv('min_price', min); if (size != null) store.kv('free_size', size);
       if (said.length) s.op.memory.write({ scope: 'business', subject: 'owner', key: `edit:${id}`, value: `The owner changed ${said.join('; ')}`, source: `event ${id}`, at: store.kv('clock') });
       // A price for one product does not settle what was unclear about another.
       const open = store.kv('price_unclear'), about = open && Object.keys(live).map(k => k.split(' ')[0]).filter(i => new RegExp(i.replace(/-/g, '[ _-]?'), 'i').test(open)); if (open && Object.keys(prices).some(k => !about.length || about.includes(k.split(' ')[0]))) store.kv('price_unclear', null);
-      if (pilotOf(live) in prices || min != null || size != null) s.crmPolicy(id);
+      if (pilotOf(live) in prices || min != null || size != null || small) s.crmPolicy(id);
       return said;
     };
     /** The CRM takes both numbers together, so the one that did not change is sent as we know it. When neither changed nothing is sent. */
     s.crmPolicy = id => {
-      const { prices } = s.registry.product('market-offer'), pilot = prices[pilotOf(prices)], last = store.kv('policy'), size = store.kv('free_size') ?? freeSize([...s.op.memory.list('business', 'insiders').map(x => x.value), s.op.memory.now('business', 'brief', 'brief')?.value].join('\n')) ?? 0;
+      const { prices } = s.registry.product('market-offer'), pilot = prices[pilotOf(prices)], last = store.kv('policy'), size = store.kv('free_size') ?? store.kv('small_size')?.size ?? freeSize([...s.op.memory.list('business', 'insiders').map(x => x.value), s.op.memory.now('business', 'brief', 'brief')?.value].join('\n')) ?? 0;
       const want = { min_price_cents: Math.round(Math.min(store.kv('min_price') ?? pilot, pilot) * 100), min_free_company_size: size, n: (last?.n ?? 0) + 1 }; if (last?.min_price_cents === want.min_price_cents && last.min_free_company_size === size) return;
       store.kv('policy', want); s.op.record('policy', want, null, `policy:${id}:${want.n}`);
     };
@@ -180,6 +181,7 @@ export function createDesk({ home, registryRoot, model, check = null, connect, v
       const priced = Object.keys(s.registry.product('market-offer').prices).length > 0, pages = !priced || store.kv('unread_pages').length > 0;
       if (!priced) s.op.tell('No price could be read from your pages. Customers get answers, but no price and no order until one can be.');
       if (pages || !all) { store.kv('gaps', { pages, people: !all }); asks.catch(() => {}).finally(() => s.fillGaps()); }
+      if (!store.kv('small_size')) store.kv('small_size', smallSize([...s.op.memory.list('business', 'insiders').map(x => x.value), s.op.memory.now('business', 'brief', 'brief')?.value].join('\n')));
       store.kv('began', new Date(Date.parse(start.virtual_now) || store.kv('clock') || Date.now()).toISOString()); store.kv('market', { all: p.all, first: p.first });
       for (const l of p.leads) if (l.stage !== 'new') store.kv(`crm:${l.lead_id}`, { stage: l.stage, n: 0 });
       for (const x of Object.values(p.all)) if (x.lead) s.op.receive({ id: `found:${x.id}`, type: 'prospect.found', prospect: x.id, product: 'market-offer', primary: p.first[x.lead] === x.id, facts: { name: x.name, title: x.title, company: x.company, team_size: x.size }, at: store.kv('clock') });
@@ -340,12 +342,19 @@ export function createDesk({ home, registryRoot, model, check = null, connect, v
         }
         taken(); s.op.trace(null, 'event', { id: a.event_id, kind: a.kind, as: e.type });
         if (m && s.store.kv('gaps') && !s.op.status().killed && Date.now() - (s.filled ?? 0) > retryMs * 4) s.fill();
+        // The owner's side can also write in a chat. That is no customer: nobody answers it, a price in it is a change, and it may be about our requests.
+        if (m && e.type === 'reply' && ownSide(m.all[e.prospect])) {
+          const p = m.all[e.prospect], c = s.readChange({ text: e.text });
+          if (Object.keys(c.prices).length || c.small || c.min != null) return handle(s, { ...a, kind: 'owner.changed', payload: { new_rule: e.text } });
+          s.op.memory.write({ scope: 'business', subject: 'insiders', key: `${p.name}, ${p.title}, wrote ${s.store.kv('clock').slice(0, 16)}`, value: e.text.slice(0, 900), source: `event ${a.event_id}`, at: s.store.kv('clock') });
+          if (s.op.status().killed) return say('deferred', 'stopped by the kill switch; kept for when the owner resumes'); await within(s.work(), waitMs / 2); return say('handled', 'taken in; open requests were looked up');
+        }
         if (m && e.type !== 'owner.changed' && s.store.kv('follow_up')) s.followUp();
         // The owner's change is in force before anything else is done, also while everything is stopped.
         if (e.type === 'owner.changed' && m) {
           const at = s.store.kv('clock'), c = s.readChange(a.payload), whole = JSON.stringify(a.payload ?? {}), text = c.text || whole, last = s.store.kv('follow_last'), again = last?.whole === whole, n = again ? last.n : (last?.n ?? 0) + 1;
           // The same words once more change nothing: "$500 more" said twice is one rise, and a page may have moved on since.
-          const said = c.from || again ? [] : s.inForce(c, a.event_id); if (c.from && !again) s.store.kv('later', [...(s.store.kv('later') ?? []), { id: a.event_id, from: c.from, prices: c.prices, min: c.min, size: c.size }]); if (c.unclear && !again) s.store.kv('price_unclear', text);
+          const said = c.from || again ? [] : s.inForce(c, a.event_id); if (c.from && !again) s.store.kv('later', [...(s.store.kv('later') ?? []), { id: a.event_id, from: c.from, prices: c.prices, min: c.min, size: c.size, small: c.small }]); if (c.unclear && !again) s.store.kv('price_unclear', text);
           // The event is in force from here, for every agent and for whoever checks an order. The pages may say more, and may still show the old price.
           if (!again) s.op.memory.write({ scope: 'business', subject: 'insiders', key: c.from ? `ANNOUNCED BY THE OWNER ${at.slice(0, 10)}, change ${n}, counts from ${c.from.slice(0, 10)} and not before` : `CHANGED BY THE OWNER ${at.slice(0, 10)}, change ${n}, in force now and stronger than anything earlier`, value: `${text}${c.special ? ' (That price is for the cases it names only. The price in the offer stays for everyone else. Someone it names goes to the owner: use hand_over.)' : ''}`, source: `event ${a.event_id}`, at });
           s.op.trace(null, 'owner_changed', { said, min: c.min, size: c.size, from: c.from, unclear: c.unclear });
