@@ -47,12 +47,19 @@ export const freeSize = text => {
   return null;
 };
 
-/** "No pilot for teams under 12 people without my approval": { size: 12, outreach } or null. Below that size the owner decides; outreach tells whether that goes for writing to them as well. */
+/** "No pilot for teams under 12 people without my approval": { size: 12, order, outreach } or null. Below that size the owner decides on an order, on writing to them first, or on both.
+ *  A size in a rule about discounts or free pilots is not that. "No longer" lifts the rule: size 0. */
 export const smallSize = text => {
   for (const line of String(text).split(/[;\n]|\.(?=\s|$)/)) {
     if (!APPROVE.test(line)) continue;
     const m = /\b(?:under|below|fewer than|less than|smaller than)\s+(\d+)\s*(?:people|employees|seats|engineers|person|staff|developers)\b|\b(\d+)\s*(?:people|employees|seats|engineers|person|staff|developers)?\s*(?:or fewer|or less|or smaller)\b/i.exec(line); if (!m) continue;
-    return { size: m[1] ? Number(m[1]) : Number(m[2]) + 1, outreach: /\boutreach\b|\bcontact\w*|\bwrit(?:e|ing)\b|\bmessag\w*|\be-?mail\w*/i.test(line) };
+    // Only the part of the sentence that names the size says what the rule is about.
+    const from = Math.max(0, ...[...line.slice(0, m.index).matchAll(/,\s+(?:and|but)\s+|\s(?:but|while)\s/gi)].map(x => x.index + x[0].length)), after = /,\s+(?:and|but)\s+|\s(?:but|while)\s/i.exec(line.slice(m.index)), part = line.slice(from, after ? m.index + after.index : undefined);
+    if (/\bdiscount|\bfree\b|\brefund|\bcredit\b/i.test(part)) continue;
+    if (/\b(?:no longer|not any ?more|do(?:es)? not|don't|doesn't|needn't|need not|never)\b[^.]{0,12}\b(?:need|require|come|ask)\w*|\bno longer\b/i.test(part)) return { size: 0, order: false, outreach: false };
+    const outreach = /\boutreach\b|\bcontact(?:s|ed|ing)?\b|\bwrite to\b|\bwriting to\b|\bmessag(?:e|ing)\b|\be-?mail(?:s|ing)?\b|\breach(?:ing)? out\b/i.test(part), order = /\border|\bpilot|\bdeal|\bsign(?:s|ing)?\b(?![ -]?off)|\bsell|\bsale|\bproceed|\bstart/i.test(part) || !outreach;
+    // "Outreach may not proceed" is about outreach alone.
+    return { size: m[1] ? Number(m[1]) : Number(m[2]) + 1, order: outreach && !/\border|\bpilot|\bdeal|\bsell|\bsale/i.test(part) ? false : order, outreach };
   }
   return null;
 };
