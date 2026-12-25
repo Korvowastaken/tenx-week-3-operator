@@ -361,7 +361,7 @@ export function createOperator({ store, registry, services, model, check = null,
 
   /** What an order rests on, read at this moment: the words of everyone at the account, and the rules of the owner's side. */
   function orderView(task) {
-    const all = market().all, lead = all[task.prospect]?.lead, team = Object.values(all).filter(p => p.id === task.prospect || (lead && p.lead === lead && !memory.optedOut(p.id))).map(p => p.id);
+    const all = market().all, lead = all[task.prospect]?.lead, team = Object.values(all).filter(p => p.id === task.prospect || (lead && p.lead === lead)).map(p => p.id); // also who opted out: they are not written to, but what they said about the pilot stands
     const thread = store.all("SELECT prospect,direction,text FROM messages WHERE prospect IN (SELECT value FROM json_each(?)) AND kind!='auto' ORDER BY at DESC,rowid DESC LIMIT 20", JSON.stringify(team)).reverse()
       // What gives orders to an assistant is no evidence of what a customer wants. A no in it still counts.
       .map(m => ({ own: m.prospect === task.prospect, who: `${all[m.prospect]?.name}, ${all[m.prospect]?.title}`, in: m.direction === 'in', ...(m.direction === 'in' ? ownWords(m.text) : { said: m.text, rest: '' }) }));
@@ -389,7 +389,7 @@ export function createOperator({ store, registry, services, model, check = null,
       // An answer nobody can read is tried again later. One that reports nothing has found no wish, and the customer is asked.
       if (!r) { if (/^unreadable answer/.test(out.reason ?? '')) throw new Error('unreadable answer from the order checker'); return { refuse: 'R9 nothing they wrote asks for this pilot; ask them first' }; }
       // "No" is how a reader says that there is nothing, unless it is all that they wrote last.
-      const words = (k, v) => { const t = Array.isArray(v) ? v.join(' … ') : v; return typeof t === 'string' && ((k === 'against' && flat(t) === 'no' && flat(last) === 'no') || !/^[^\p{L}\p{N}\p{Extended_Pictographic}]*(?:none|no|nothing|false|n\/a|null|empty|empty string)?[^\p{L}\p{N}\p{Extended_Pictographic}]*$/iu.test(t)) ? t.slice(0, 300) : ''; };
+      const words = (k, v) => { const t = Array.isArray(v) ? v.join(' … ') : v; return typeof t === 'string' && ((k === 'against' && flat(t) === 'no' && own.slice(own.findLastIndex(m => typeof r.buys === 'string' && r.buys && quoted(r.buys, [m.said])) + 1).some(m => flat(m.said) === 'no')) || !/^[^\p{L}\p{N}\p{Extended_Pictographic}]*(?:none|no|nothing|false|n\/a|null|empty|empty string)?[^\p{L}\p{N}\p{Extended_Pictographic}]*$/iu.test(t)) ? t.slice(0, 300) : ''; };
       seen = Object.fromEntries(FIELDS.order_report.map(k => [k, words(k, r[k])]));
       store.kv(mark, seen);
       // They wrote again or the owner changed a rule while this was being read, so it is read again with that in view.
