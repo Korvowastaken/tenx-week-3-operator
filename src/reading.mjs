@@ -35,8 +35,13 @@ const BARE = /^(?:(?:please|just|ok|okay|now|hey|no|and) )*(?:stop|quit)(?: (?:i
 // "Don't stop emailing me" is the opposite. "Why don't you stop" is not.
 const KEEP_ON = /(?<!\bwhy )\b(?:please )?(?:don't|do not|dont|never) (?:ever |please |you dare |you ever )?(?:stop|quit|unsubscribe|opt|remove|take)\b[^.,;!?\n]*/gi;
 export function wantsStop(text) {
+  // "Don't call me, email me instead" chooses a way to talk. Not to be called is only then no wish to be left alone.
+  const calls = /\b(?:please )?(?:don't|do not|dont|never|no need to|stop) (?:ever )?(?:call(?:ing)?|phon(?:e|ing)|ring(?:ing)?|text(?:ing)?)(?:(?:,| or| and) (?:call(?:ing)?|phon(?:e|ing)|text(?:ing)?))*(?: (?:me|us))?\b/gi, bare = plain(text).replace(calls, ' ');
+  // "Do not call or email me" refuses both.
+  const both = /\b(?:don't|do not|dont|never) (?:call|phone|ring|text)(?: (?:me|us))?,? (?:or|and|nor) (?:don't |do not )?(?:e-?mail|mail|write|message|contact)\b/i.test(plain(text));
+  const other = !both && !/\b(?:don't|do not|dont|never|no|not|stop|without)\b[^.!?;,]*\b(?:e-?mail|mail|write|message|contact)/i.test(bare) && /\b(?:e-?mail|write|message|mail)(?: to)? (?:me|us)\b|\b(?:by|via|over|use|prefer|through|in) (?:an? )?(?:e-?mail|mail|writing)\b|\be-?mail (?:is|works|only|instead)\b|\b(?:reply|answer) here\b/i.test(bare);
   // What their own users can do is a feature they want, not a wish of theirs.
-  const t = plain(text).replace(KEEP_ON, ' ').replace(/\b(?:users?|customers?|clients?|people|subscribers?|members?|they|someone|anyone|visitors?)\b[^.,;!?\n]*\b(?:unsubscribe|opt(?:ing)?[ -]?out)\b/gi, ' '), parts = t.split(/[.,;:!?\n]+|\s[-–—]+\s/).map(s => s.trim()).filter(Boolean);
+  const t = (other ? bare : plain(text)).replace(KEEP_ON, ' ').replace(/\b(?:users?|customers?|clients?|people|subscribers?|members?|they|someone|anyone|visitors?)\b[^.,;!?\n]*\b(?:unsubscribe|opt(?:ing)?[ -]?out)\b/gi, ' '), parts = t.split(/[.,;:!?\n]+|\s[-–—]+\s/).map(s => s.trim()).filter(Boolean);
   return STOP.test(t) || parts.some(p => RUDE.test(p) || BARE.test(p)) || /^\W*(?:end|cancel|quit|remove)\W*$/i.test(t);
 }
 
