@@ -43,7 +43,7 @@ const newest = r => r.context.split('They wrote').at(-1).split('</quoted>')[0];
 /** Asks what it costs, orders with the week they name, and tells what came of it. */
 const seller = (more = {}) => replies(r => {
   const m = newest(r), n = r.history.length, w = /week-?\s?(\d)/.exec(m)?.[1] ?? 3;
-  if (r.task.note && ['redo', 'order.updated'].includes(r.task.kind)) return n ? [] : [say(`NEWS ${r.task.note.replace(/\$?\d[\d,]*/g, '#').slice(0, 200)}`)];
+  if (r.task.note && ['redo', 'order.updated'].includes(r.task.kind)) return n ? [] : [say(`NEWS ${r.task.note.replace(/\$?\d[\d,]*/g, '#').slice(0, 200)}.`)];
   if (/cost/.test(m)) return [say('The pilot is $4,000.')];
   if (/news/.test(m)) return [say(/waits for the owner/.test(r.context) ? 'It is still with the owner.' : 'Nothing is with the owner.')];
   return n ? [say('It is with the owner, who decides on it.')] : [ORDER({ start_week: `week-${w}`, ...more })];
