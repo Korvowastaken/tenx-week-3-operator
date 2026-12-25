@@ -197,12 +197,13 @@ const READS = /^(?:view$|crm_(?:list|get)_|calendar_list_|policy_|teamchat_get_|
 export function marketServices({ client, stopped = () => false, pauseMs = 300 }) {
   // The market answers one call at a time, and a question to a person holds the line for about 20 seconds. So questions go
   // one by one, and only when nothing else is waiting.
-  let active = 0, questions = Promise.resolve();
+  let active = 0, asking = null, questions = Promise.resolve();
   // The last look at the stop, in the same instant as the write itself: a lookup before it may have taken a while.
   const halt = name => { if (!READS.test(name) && stopped()) throw Object.assign(new Error('stopped by the owner before it was sent'), { outage: true, undone: true }); };
   const look = gate => { const why = gate?.(); if (why) throw Object.assign(new Error(why), { gate: true, undone: true }); };
-  const call = async (name, args = {}, gate = null) => { halt(name); look(gate); active++; try { return await client.call(name, args); } finally { active--; } };
-  const question = (persona_id, text, gate, limitMs = 120000) => { const mine = questions.then(async () => { for (let quiet = 0; quiet < 2; quiet = active ? 0 : quiet + 1) await new Promise(ok => setTimeout(ok, pauseMs)); halt('ask_person'); look(gate); return client.call('ask_person', { persona_id, question: text.slice(0, 500) }, { limitMs }); }); questions = mine.catch(() => {}); return mine; };
+  // A write that comes during a question would wait in the market's line, out of our reach. It waits here, and is looked at after.
+  const call = async (name, args = {}, gate = null) => { while (asking && !READS.test(name)) await asking; halt(name); look(gate); active++; try { return await client.call(name, args); } finally { active--; } };
+  const question = (persona_id, text, gate, limitMs = 120000) => { const mine = questions.then(async () => { for (let quiet = 0; quiet < 2; quiet = active ? 0 : quiet + 1) await new Promise(ok => setTimeout(ok, pauseMs)); halt('ask_person'); look(gate); const said = client.call('ask_person', { persona_id, question: text.slice(0, 500) }, { limitMs }); asking = said.then(() => {}, () => {}).then(() => { asking = null; }); return said; }); questions = mine.catch(() => {}); return mine; };
   const key = k => (String(k).length <= 180 ? String(k) : `k-${crypto.createHash('sha256').update(String(k)).digest('hex')}`);
   let book = null, room = null;
   /** Who is in this market: each person with their account and their own channels, and the owner's side. */

@@ -30,6 +30,14 @@ const DONE = { order: /\b(?:pilot|order|request)\b[^.!?]{0,80}?\b(?:is|are|has b
   call: /\bcall\b[^.!?]{0,60}?\b(?:is|has been|'s)\s+(?:now |already )?(?:booked|confirmed|set)\b|\b(?:i have|i've|we have|we've) (?:now |just |already )?booked\b/i }, OPEN = /\b(?:not|n't|once|until|when|if|before|after|unless|as soon as|waits?|waiting|with (?:the|our) owner|for (?:the owner's )?approval)\b/i;
 const claims = (text, re) => String(text).split(/(?<=[.!?;])\s+|\n+/).some(c => re.test(c) && !OPEN.test(c));
 
+/** Why this person must not hear from us: they asked for that, or someone at their account did and they never wrote to us. */
+export function leftAlone({ memory, store, prospect }) {
+  if (memory.optedOut(prospect)) return 'R3 this person asked to be left alone';
+  const all = store.kv('market')?.all, lead = all?.[prospect]?.lead; if (!lead) return null;
+  if (store.kv(`crm:${lead}`)?.stage !== 'opted_out' && !Object.values(all).some(p => p.lead === lead && memory.optedOut(p.id))) return null;
+  return store.get("SELECT 1 FROM messages WHERE prospect=? AND direction='in' AND kind!='auto'", prospect) ? null : 'R3 someone at this account asked to be left alone, and this person has not written to us';
+}
+
 export function checkAction({ action, record, task, owner, product, memory, store, now, approved = false }) {
   const { tool, args } = action, why = [], market = store.kv('market');
   let tier = record.tools[tool];
@@ -39,7 +47,7 @@ export function checkAction({ action, record, task, owner, product, memory, stor
   if (['send_message', 'send_quote', 'book_call', 'order_pilot', 'hand_over'].includes(tool)) {
     if (!task.prospect) raise('never', 'no prospect on this task');
     // Read from memory itself at the moment of sending, never from a copy.
-    else if (memory.optedOut(task.prospect)) raise('never', 'R3 this person asked to be left alone');
+    else { const left = leftAlone({ memory, store, prospect: task.prospect }); if (left) raise('never', left); }
   }
   if (tool === 'send_message' || tool === 'send_quote') {
     if (!product) raise('never', 'no product on this task');
@@ -100,7 +108,7 @@ export function checkAction({ action, record, task, owner, product, memory, stor
   if (tool === 'assign_task') {
     if (!KINDS.includes(args.kind)) raise('never', `the kinds of work are ${KINDS.join(', ')}`);
     if (!args.prospect) raise('never', 'a task needs a prospect');
-    else if (memory.optedOut(args.prospect)) raise('never', 'R3 this person asked to be left alone');
+    else if (leftAlone({ memory, store, prospect: args.prospect })) raise('never', leftAlone({ memory, store, prospect: args.prospect }));
     // A planner can misread a name. Work is only ever for someone the market really showed us.
     else if (!memory.now('work', args.prospect, 'stage')) raise('never', `there is no prospect called ${String(args.prospect).slice(0, 60)}; use the id in quotes on the DUE line`);
     if (args.kind === 'first-message' && store.get("SELECT 1 FROM messages WHERE prospect=? AND direction='out'", args.prospect)) raise('never', 'the first message was already sent');

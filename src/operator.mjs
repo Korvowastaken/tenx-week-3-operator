@@ -4,7 +4,7 @@
 import crypto from 'node:crypto';
 import { openMemory } from './memory.mjs';
 import { assemble } from './context.mjs';
-import { amounts, checkAction } from './policy.mjs';
+import { amounts, checkAction, leftAlone } from './policy.mjs';
 import { explain } from './explain.mjs';
 import { DEFERS, plain, readIn, readOut } from './reading.mjs';
 import { pipeline, standing } from './pipeline.mjs';
@@ -35,6 +35,8 @@ export function createOperator({ store, registry, services, model, check = null,
   /** Move the account's stage in the CRM. It never goes back on a weaker sign. */
   function crmStage(prospect, stage, reason, source) {
     const p = market()?.all[prospect], to = CRM[stage]; if (!p?.lead || !to) return;
+    // Work that was under way when they opted out does not write over it. Only an order that was placed still counts.
+    if (memory.optedOut(prospect) && !['left alone', 'pilot'].includes(stage)) return;
     const now = store.kv(`crm:${p.lead}`), was = now?.stage ?? 'new'; if (was === to) return;
     // A colleague's no or opt-out is theirs alone. It does not undo what another person at the account reached.
     if (now?.by && now.by !== prospect && !(to in RANK) && ['proposal_sent', 'call_booked', 'pilot_ordered', 'handed_to_owner'].includes(was)) return;
@@ -51,7 +53,7 @@ export function createOperator({ store, registry, services, model, check = null,
   }
   /** Before an agent works for someone in a market: the open slots, and what this person says about their need when asked. */
   async function prepare(task) {
-    const p = market()?.all[task.prospect]; if (!p || memory.optedOut(task.prospect)) return;
+    const p = market()?.all[task.prospect], left = () => leftAlone({ memory, store, prospect: task.prospect }); if (!p || left()) return;
     try { store.kv('slots', await services.market('slots')); } catch (e) { if (!e?.outage || !store.kv('slots')) throw e; }
     if (!p.lead || store.kv('killed') || !['first-message', 'reply'].includes(task.kind) || store.kv(`asked_need:${p.id}`)) return;
     store.kv(`asked_need:${p.id}`, true);
@@ -60,8 +62,8 @@ export function createOperator({ store, registry, services, model, check = null,
     const open = () => store.get("SELECT 1 FROM tasks WHERE kind IN ('reply','redo','approved','order.updated','record') AND state IN ('queued','running') AND due<=? AND coalesce(note,'') NOT LIKE 'hold:%'", clock());
     const asked = (async () => {
       for (let i = 0; i < 1200 && open(); i++) await pause();
-      if (store.kv('killed') || memory.optedOut(p.id)) return;
-      const a = String(await services.market('ask', p.id, await services.market('question', p), () => (memory.optedOut(p.id) ? 'R3 this person asked to be left alone' : null)) ?? '').slice(0, 800); if (!a) return;
+      if (store.kv('killed') || left()) return;
+      const a = String(await services.market('ask', p.id, await services.market('question', p), left) ?? '').slice(0, 800); if (!a) return;
       memory.write({ scope: 'prospect', subject: p.id, key: 'when_asked', value: a, source: 'asked in the market', at: clock() });
       if (readIn(a).stop) leaveAlone(p.id, 'their answer to a question');
     })().catch(e => { try { store.kv(`asked_need:${p.id}`, null); trace(task, 'ask_failed', { error: String(e?.message || e) }); } catch { /* the store was closed by a restart */ } });
@@ -318,6 +320,8 @@ export function createOperator({ store, registry, services, model, check = null,
       return { status: 'refused', why: v.why };
     }
     if (v.tier === 'wait') {
+      // They may have opted out while the order was being checked. The owner is not asked about someone who left.
+      if (memory.optedOut(task.prospect)) return { status: 'refused', why: ['R3 this person asked to be left alone'] };
       // Marked as not yet asked in the same step, so a request that does not reach the owner is known and sent again.
       store.tx(() => { if (store.run("INSERT OR IGNORE INTO approvals VALUES(?,?,?,?,?,?,'pending',?,?,NULL)", key, task.id, record.id, action.tool, JSON.stringify(action.args), JSON.stringify(stamp), v.why.join('; '), clock()).changes) store.kv(`ask:${key}`, { due: clock(), tries: 0 }); });
       await ask(key);
@@ -364,7 +368,7 @@ export function createOperator({ store, registry, services, model, check = null,
     const finish = (state, note = null) => { store.run('UPDATE tasks SET state=?, note=? WHERE id=?', state, note, task.id); trace(task, 'end', { state, note }); return state; };
     if (market()) {
       await prepare(task);
-      if (task.prospect && memory.optedOut(task.prospect)) return finish('cancelled', 'opted out');
+      if (task.prospect && leftAlone({ memory, store, prospect: task.prospect })) return finish('cancelled', 'opted out');
       if (task.kind === 'first-message' && store.get('SELECT 1 FROM messages WHERE prospect=?', task.prospect)) return finish('cancelled', 'they are already in touch');
     }
     const history = []; let waiting = false, said = null;
@@ -430,7 +434,7 @@ export function createOperator({ store, registry, services, model, check = null,
     if (!store.kv('killed')) for (const n of untold()) if (n.due <= clock()) sendNote(n.id);
     if (!store.kv('killed')) for (const a of unasked()) if (a.due <= clock()) await ask(a.id);
     while (n < max && !store.kv('killed')) {
-      const t = row(store.get("UPDATE tasks SET state='running' WHERE id=(SELECT id FROM tasks WHERE state='queued' AND due<=? AND NOT (coalesce(note,'') LIKE 'hold:%' AND prospect IN (SELECT w.prospect FROM approvals a JOIN tasks w ON w.id=a.task WHERE a.state IN ('pending','sending') AND a.tool IN ('send_message','send_quote'))) AND (prospect IS NULL OR prospect NOT IN (SELECT prospect FROM tasks WHERE state='running' AND prospect IS NOT NULL)) ORDER BY (kind='record' AND json_extract(input,'$.call')='policy') DESC,kind IN ('reply','approved') DESC,due,created,id LIMIT 1) RETURNING *", clock()));
+      const t = row(store.get("UPDATE tasks SET state='running' WHERE id=(SELECT id FROM tasks WHERE state='queued' AND due<=? AND NOT (coalesce(note,'') LIKE 'hold:%' AND prospect IN (SELECT w.prospect FROM approvals a JOIN tasks w ON w.id=a.task WHERE a.state IN ('pending','sending') AND a.tool IN ('send_message','send_quote'))) AND (prospect IS NULL OR prospect NOT IN (SELECT prospect FROM tasks WHERE state='running' AND prospect IS NOT NULL)) ORDER BY (kind='record' AND json_extract(input,'$.call')='policy') DESC,id LIKE 'record:inbound:%' DESC,kind IN ('reply','approved') DESC,due,created,id LIMIT 1) RETURNING *", clock()));
       if (!t) break; n++;
       await attempt(t);
     }

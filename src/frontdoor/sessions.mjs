@@ -22,7 +22,7 @@ export const TOOLS = [
 ];
 const first = (o, keys) => { for (const k of keys) if (o?.[k] != null && o[k] !== '') return typeof o[k] === 'object' ? first(o[k], ['id', 'person_id', 'email', 'name', 'text']) : String(o[k]); return null; };
 const WHO = ['from_person', 'prospect_id', 'person_id', 'persona_id', 'contact_id', 'lead_id', 'prospect', 'person', 'contact', 'from', 'sender', 'customer_id', 'customer'];
-const TYPES = [[/resume|release|restart/i, 'resume'], [/^owner\W?_?(?:chang|updat|rule|polic|pric|announc)|(?:pric(?:e|ing)|rule|policy)\w*[._ -](?:chang|updat|add|new)/i, 'owner.changed'], [/^call[._]/i, 'call.updated'], [/approv|decision|reject/i, 'decision'], [/order|deliver(?:y|ed)|pilot[._ -]?(?:status|update|progress)/i, 'order.updated'], [/sign/i, 'pilot.signed'], [/opt.?out|unsubscribe/i, 'opt_out'],
+const TYPES = [[/resume|release|restart/i, 'resume'], [/^owner\W?_?(?:chang|updat|rule|polic|pric|announc)|(?:pric(?:e|ing)|rule|policy)\w*[._ -](?:chang|updat|add|new)/i, 'owner.changed'], [/^call[._]/i, 'call.updated'], [/approv|decision|reject/i, 'decision'], [/order|deliver(?:y|ed)|pilot[._ -]?(?:status|update|progress)/i, 'order.updated'], [/sign/i, 'pilot.signed'], [/opt(?:s|ed)?[^a-z]*out|unsubscri|do[^a-z]?not[^a-z]?contact/i, 'opt_out'],
   [/repl|inbound|message|mail/i, 'reply'], [/prospect|lead|signal|contact/i, 'prospect.found'], [/follow/i, 'followup.due'], [/heartbeat|tick|clock|day|week|schedule|timer/i, 'heartbeat']];
 
 /** The world's event in our words. A kind we do not know is kept and wakes the lead; it is never dropped. */
@@ -31,7 +31,9 @@ export function translate({ event_id, kind, payload = {}, virtual_now }) {
   const { text, ...rest } = payload;
   const extra = Object.fromEntries(Object.entries({ note: first(payload, ['note', 'summary', 'details']), pilot_id: first(payload, ['pilot_id', 'pilot']), order_id: first(payload, ['order_id', 'order']), order_state: first(payload, ['status', 'state']) }).filter(([, v]) => v != null));
   const call = type === 'call.updated' && Object.fromEntries([['call', [extra.order_state, first(payload, ['slot', 'starts_at', 'start', 'time', 'when']), extra.note ?? first(payload, ['text', 'message'])].filter(Boolean).join(', ')]].filter(([, v]) => v));
-  return { ...extra, type, id: event_id, prospect: first(payload, WHO), text: first(payload, ['text', 'body', 'message', 'content', 'body_text', 'snippet', 'preview']) ?? '', product: first(payload, ['product_id', 'product']), at: virtual_now, facts: type === 'prospect.found' ? rest : call || {}, payload };
+  // Some people only write it in the subject.
+  const subject = first(payload, ['subject']), body = first(payload, ['text', 'body', 'message', 'content', 'body_text', 'snippet', 'preview']) ?? '';
+  return { ...extra, type, id: event_id, prospect: first(payload, WHO), text: subject && type === 'reply' && wantsStop(subject) ? `${subject}\n${body}` : body, product: first(payload, ['product_id', 'product']), at: virtual_now, facts: type === 'prospect.found' ? rest : call || {}, payload };
 }
 
 const unfinished = (s, who) => s.store.get("SELECT 1 FROM tasks WHERE prospect=? AND state IN ('queued','running') AND coalesce(note,'') NOT LIKE 'hold:%' AND due<=?", who, s.store.kv('clock'));
@@ -254,12 +256,14 @@ export function createDesk({ home, registryRoot, model, check = null, connect, v
     /** Work on one event, once the market is known. */
     async handle(s, a, taken = () => {}) {
         const e = translate(a), m = s.store.kv('market'), say = (status, summary) => ({ event_id: a.event_id, status, summary: String(summary).slice(0, 1500) });
+        // An event may name a person by their name or channel. Only when it names nobody we know is it the account's first contact.
+        if (m && !m.all[e.prospect]) { const said = [...WHO, 'channel_id'].map(k => first(a.payload, [k])?.toLowerCase()); e.prospect = Object.values(m.all).find(p => [p.id, p.name, ...p.channels.flatMap(c => [c.id, c.handle])].some(x => p.lead && x && said.includes(String(x).toLowerCase())))?.id ?? e.prospect; }
         // An event may name the account and not the person.
         if (m && e.prospect && !m.all[e.prospect] && m.first[e.prospect]) e.prospect = m.first[e.prospect];
         if (m && e.type === 'reply' && m.all[e.prospect]?.channels.some(c => c.id === a.payload?.channel_id)) s.op.memory.write({ scope: 'work', subject: e.prospect, key: 'channel', value: a.payload.channel_id, source: `event ${a.event_id}`, at: s.store.kv('clock') });
         // Only the start of a mail may arrive. The rest is looked up, and if that fails the agent knows it has not read everything.
         const whole = first(a.payload, ['text', 'body', 'message', 'content', 'body_text']);
-        if (e.type === 'reply' && e.text && (!whole || a.payload?.truncated === true)) {
+        if (e.type === 'reply' && e.text && (!whole || a.payload?.truncated === true) && !wantsStop(e.text)) {
           const rest = m && !s.op.status().killed ? await s.link2().then(w => w.market.full({ who: e.prospect, id: first(a.payload, ['message_id', 'id']), start: e.text })).catch(() => null) : null;
           if (rest) e.text = String(rest); else e.note = 'Only the start of their message arrived. Answer what is there, and ask them to send the rest if it matters.';
         }
@@ -286,7 +290,7 @@ export function createDesk({ home, registryRoot, model, check = null, connect, v
         }
         // An opt-out and the owner's decision to resume are taken in even while everything is stopped.
         if (e.type === 'resume') { s.op.release(); s.work(); return say('handled', 'resumed'); }
-        if (e.type === 'opt_out' && e.prospect) { s.op.receive({ ...e, type: 'reply', text: 'unsubscribe', product: null }); return say('handled', `${e.prospect} will not be written to again`); }
+        if (e.type === 'opt_out' && e.prospect) { s.op.receive({ ...e, type: 'reply', text: 'unsubscribe', product: null }); s.work(); return say('handled', `${e.prospect} will not be written to again`); }
         if (e.type === 'decision') {
           const wanted = first(a.payload, ['approval_id', 'request_id', 'idempotency_key', 'id']), waiting = s.op.pending();
           // By the request's own id. Without one, only when this person has exactly one request waiting; never a guess between two.
