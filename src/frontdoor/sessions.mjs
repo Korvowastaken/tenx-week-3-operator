@@ -333,6 +333,7 @@ export function createDesk({ home, registryRoot, model, check = null, connect, v
           if (rest) e.text = withSubject(first(a.payload, ['subject']), String(rest)); else e.note = 'Only the start of their message arrived. Answer what is there, and ask them to send the rest if it matters.';
         }
         if (e.type === 'order.updated') { e.prospect = e.prospect ?? s.orderedBy(e.order_id) ?? null; if (e.order_id) { e.note ??= `Order ${e.order_id} is now ${e.order_state ?? 'updated'}.`; if (e.order_state) e.facts = { [`order ${e.order_id}`]: e.order_state }; } }
+        const asCame = e.text;
         // A condition in a subject is said once. In the answers that follow it is only the name of the thread.
         if (e.type === 'reply' && e.prospect && first(a.payload, ['subject'])) { const line = first(a.payload, ['subject']).replace(/^(?:\s*(?:re|fwd?|aw)\s*:)+\s*/i, '').trim().toLowerCase(), mark = `subject:${e.prospect}`, known = s.store.kv(mark) ?? {}; if (known[line] && known[line] !== a.event_id && e.text.startsWith('Subject: ')) e.text = e.text.slice(e.text.indexOf('\n') + 1); else if (!known[line]) s.store.kv(mark, { ...known, [line]: a.event_id }); }
         // The same mail may come in two envelopes. It gets one answer.
@@ -340,16 +341,16 @@ export function createDesk({ home, registryRoot, model, check = null, connect, v
         if (mail) {
           const mark = `mail:${e.prospect}:${mail}`, had = s.store.kv(mark), head = t => String(t).replace(/(?:\.{3}|…)\s*$/, '').trim();
           const cutOff = t => /(?:\.{3}|…)\s*$/.test(t), same = (x, y) => head(x) === head(y) || (cutOff(x) && y.startsWith(head(x))) || (cutOff(y) && x.startsWith(head(y)));
-          if (had && had.event !== a.event_id && head(e.text) && same(had.text, e.text) && (wantsStop(had.text) || !wantsStop(e.text))) { taken(); s.op.trace(null, 'event', { id: a.event_id, kind: a.kind, as: 'the same message again', of: had.event }); return say('handled', 'the same message again; it has its answer'); }
-          s.store.kv(mark, { event: a.event_id, text: e.text });
+          if (had && had.event !== a.event_id && head(asCame) && same(had.text, asCame) && (wantsStop(had.text) || !wantsStop(asCame))) { taken(); s.op.trace(null, 'event', { id: a.event_id, kind: a.kind, as: 'the same message again', of: had.event }); return say('handled', 'the same message again; it has its answer'); }
+          s.store.kv(mark, { event: a.event_id, text: asCame });
         }
         taken(); s.op.trace(null, 'event', { id: a.event_id, kind: a.kind, as: e.type });
         if (m && s.store.kv('gaps') && !s.op.status().killed && Date.now() - (s.filled ?? 0) > retryMs * 4) s.fill();
         // The owner's side can also write in a chat. That is no customer: nobody answers it, a price in it is a change, and it may be about our requests.
         if (m && e.type === 'reply' && ownSide(m.all[e.prospect])) {
-          const p = m.all[e.prospect], told = plain(e.text).split(/(?<=[.!?])\s+|\n+/).filter(l => !/\?\s*$/.test(l)).join(' '), c = s.readChange({ text: told });
+          const p = m.all[e.prospect], told = plain(e.text).split(/(?<=[.!?])\s+|\n+/).filter(l => !/\?\s*$|\b(?:was|were|used to be|used to cost|last (?:year|month|quarter)|remember)\b(?![^.!?]*\b(?:now|from now|today)\b)/i.test(l)).join(' '), c = s.readChange({ text: told });
           // A question or a memory of a price changes none. Only words that put something in force do.
-          if ((Object.keys(c.prices).length || c.small || c.min != null) && /\b(?:from (?:now|today|day|tomorrow|next)|effective|as of|starting|new|raised?|rais(?:e|ing)|lower(?:ed|ing)?|increas\w*|chang(?:e|ed|ing)|is now|are now|now (?:is|at|costs?)|set (?:it |the \w+ )?to|becomes?|no longer|without my|unless i|needs? my|require\w* my)\b/i.test(told)) return handle(s, { ...a, kind: 'owner.changed', payload: { new_rule: e.text } });
+          if ((Object.keys(c.prices).length || c.small || c.min != null) && /\b(?:from (?:now|today|day|tomorrow|next)|effective|as of|starting|new|raised?|rais(?:e|ing)|lower(?:ed|ing)?|increas\w*|chang(?:e|ed|ing)|is now|are now|now (?:is|at|costs?)|set (?:it |the \w+ )?to|becomes?|no longer|without my|unless i|needs? my|require\w* my)\b/i.test(told)) return handle(s, { ...a, kind: 'owner.changed', payload: { new_rule: told } });
           s.op.memory.write({ scope: 'business', subject: 'insiders', key: `${p.name}, ${p.title}, wrote ${s.store.kv('clock').slice(0, 16)}`, value: e.text.slice(0, 900), source: `event ${a.event_id}`, at: s.store.kv('clock') });
           if (s.op.status().killed) return say('deferred', 'stopped by the kill switch; kept for when the owner resumes'); await within(s.work(), waitMs / 2); return say('handled', 'taken in; open requests were looked up');
         }
