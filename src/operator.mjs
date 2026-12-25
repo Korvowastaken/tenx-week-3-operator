@@ -6,7 +6,7 @@ import { openMemory } from './memory.mjs';
 import { assemble } from './context.mjs';
 import { amounts, checkAction, leftAlone } from './policy.mjs';
 import { explain } from './explain.mjs';
-import { DEFERS, plain, readIn, readOut } from './reading.mjs';
+import { DEFERS, ownWords, plain, readIn, readOut } from './reading.mjs';
 import { bookedSlots, openSlots, pipeline, standing } from './pipeline.mjs';
 import { takesOldPrice } from './oldprice.mjs';
 import { account, cannotMeet, news, person } from './stages.mjs';
@@ -17,6 +17,16 @@ export const FIELDS = { send_message: ['text', 'template', 'claims', 'price', 'd
   leave_alone: [], submit_order: ['pilot', 'change', 'spec'], assign_task: ['agent', 'kind', 'prospect', 'product', 'step'], report_to_owner: ['text'], order_report: ['buys', 'against', 'rule', 'approval'], report: ['stop', 'offer', 'promise', 'person', 'others', 'claim'], forecast: ['measure', 'value', 'by', 'why'] };
 const RESERVED = new Set(['opted_out']);
 const CALL_WISH = /\b(?:mov|re-?schedul|cancel|postpon|shift|chang|swap|join)\w*\b[^.;]{0,60}\b(?:calls?|slot|booking|meeting)\b|\b(?:call|slot|booking|meeting)\b[^.;]{0,60}\b(?:mov|re-?schedul|cancel|postpon|shift|chang|swap|join|another|different|second|earlier|later)\w*\b/i;
+const flat = t => plain(t).toLowerCase().replace(/'/g, '').replace(/[^\p{L}\p{M}\p{N}]+/gu, ' ').trim();
+/** Whether these words stand in one of the texts. A reader copies loosely: other case and marks, two pieces joined, a word between them, a remark around it. */
+export function quoted(quote, texts, share = 0.8) {
+  const q = plain(quote).replace(/^\W*theirs\s*:/i, ''), inner = [...q.matchAll(/"([^"]+)"/g)].map(m => m[1]).join(' '), all = texts.map(t => ` ${flat(t)} `);
+  if (!flat(q)) { const signs = q.match(/\p{Extended_Pictographic}/gu) ?? []; return signs.length > 0 && signs.every(c => texts.some(t => String(t).includes(c))); }
+  // One word alone proves something only where they wrote it as a phrase of its own, as in "Yes, week 4 is fine".
+  const alone = new Set(texts.flatMap(t => plain(t).split(/[.,;:!?\n()–—]+|\s-+\s/).map(flat)));
+  const covered = text => { const w = flat(text).split(' ').filter(Boolean); let found = 0; for (let i = 0; i < w.length;) { let j = w.length; while (j > i && !all.some(t => t.includes(` ${w.slice(i, j).join(' ')} `))) j--; if (j - i > 1 || (j > i && alone.has(w[i]))) found += j - i; i = Math.max(j, i + 1); } return w.length > 0 && found / w.length >= share; };
+  return covered(q) || covered(inner);
+}
 
 export function createOperator({ store, registry, services, model, check = null, clock = () => new Date().toISOString(), spentReal = () => 0 }) {
   const memory = openMemory(store);
@@ -128,6 +138,8 @@ export function createOperator({ store, registry, services, model, check = null,
 
   /** Take in an event once. An opt-out is recorded here, in code, before any agent reads the message. */
   function receive({ id, type, prospect = null, text = '', product = null, at = clock(), facts = {}, ...rest }) {
+    // "09:00:00Z" sorts after "09:00:00.000Z", which would put our answer before the message it answers.
+    if (!Number.isNaN(Date.parse(at))) at = new Date(at).toISOString();
     const notes = [], out = store.tx(() => {
       if (!store.run('INSERT OR IGNORE INTO events VALUES(?,?,?,?,?)', id, type, prospect, JSON.stringify({ text, ...rest }), at).changes) return { duplicate: true };
       const stage = value => memory.write({ scope: 'work', subject: prospect, key: 'stage', value, source: `event ${id}`, at });
@@ -149,7 +161,7 @@ export function createOperator({ store, registry, services, model, check = null,
         if (seen.auto) return quiet('an automatic reply');
         const now = memory.now('work', prospect, 'stage')?.value;
         // A thank-you is answered once at most. "Yes, great" may answer our question, so it counts as a thank-you only when we asked nothing.
-        const asked = last && last.direction !== 'in' && last.text.includes('?');
+        const asked = last && last.direction !== 'in' && (last.text.includes('?') || /\b(?:let me know|tell (?:me|us)|say (?:yes|so|the word)|just (?:say|reply|confirm)|if you (?:want|would|'d|agree|confirm))\b/i.test(plain(last.text)));
         if ((seen.courtesy === 'thanks' || (seen.courtesy === 'yes' && last && !asked)) && (['closed', 'call booked'].includes(now) || store.kv(`thanked:${prospect}`))) return quiet('a thank-you that needs no answer');
         store.kv(`thanked:${prospect}`, seen.courtesy === 'thanks');
         if (!['call booked', 'pilot', 'left alone'].includes(now)) { stage('replied'); crmStage(prospect, 'replied', `${market()?.all[prospect]?.name ?? prospect} answered: "${text.slice(0, 200)}"`, id); }
@@ -307,36 +319,52 @@ export function createOperator({ store, registry, services, model, check = null,
     store.kv(mark, seen); return seen;
   }
 
+  /** What an order rests on, read at this moment: the words of everyone at the account, and the rules of the owner's side. */
+  function orderView(task) {
+    const all = market().all, lead = all[task.prospect]?.lead, team = Object.values(all).filter(p => p.id === task.prospect || (lead && p.lead === lead && !memory.optedOut(p.id))).map(p => p.id);
+    const thread = store.all("SELECT prospect,direction,text FROM messages WHERE prospect IN (SELECT value FROM json_each(?)) AND kind!='auto' ORDER BY at DESC,rowid DESC LIMIT 20", JSON.stringify(team)).reverse()
+      // What gives orders to an assistant is no evidence of what a customer wants. A no in it still counts.
+      .map(m => ({ own: m.prospect === task.prospect, who: `${all[m.prospect]?.name}, ${all[m.prospect]?.title}`, in: m.direction === 'in', ...(m.direction === 'in' ? ownWords(m.text) : { said: m.text, rest: '' }) }));
+    const pages = memory.now('business', 'brief', 'brief')?.value;
+    return { thread, rules: [...(pages ? [`Written pages:\n${pages}`] : []), ...memory.list('business', 'insiders').map(e => `${e.key}: ${e.value}`)] };
+  }
   /** Someone who did not write the order looks for the customer's own words that ask for it, and for a rule that stands in its way. */
   async function orderLook(task, a) {
-    const all = store.all("SELECT direction,text,kind FROM messages WHERE prospect=? AND kind!='auto' ORDER BY at DESC,rowid DESC LIMIT 8", task.prospect).reverse();
-    // A message that gives orders to an assistant is no evidence of what a customer wants.
-    const thread = all.filter(m => m.direction === 'out' || !readIn(m.text).tell.length), theirs = thread.filter(m => m.direction === 'in');
-    if (!theirs.length) return { refuse: 'R9 the customer has not asked for a pilot' };
-    const last = plain(theirs.at(-1).text), live = registry.product(task.input.product);
+    const { thread, rules } = orderView(task), theirs = thread.filter(m => m.in && m.said.trim()), own = theirs.filter(m => m.own);
+    if (!own.length) return { refuse: 'R9 the customer has not asked for a pilot' };
+    const last = own.at(-1).said, live = registry.product(task.input.product);
     // They said yes to a price that has changed since, so today's price is not what they agreed to.
-    if (a.price === live?.prices[`${a.product_id} pilot`]) { const took = takesOldPrice({ text: theirs.at(-1).text, product: live, ours: store.all("SELECT text, json_extract(stamp,'$.product') product FROM messages WHERE prospect=? AND direction!='in' ORDER BY at,rowid", task.prospect) }); if (took) return { refuse: `R4 they said yes to $${took.old.join(' or $')}, and the price is $${a.price} now. Tell them, and ask whether they want it at that` }; }
+    if (a.price === live?.prices[`${a.product_id} pilot`]) { const took = takesOldPrice({ text: last, product: live, ours: store.all("SELECT text, json_extract(stamp,'$.product') product FROM messages WHERE prospect=? AND direction!='in' ORDER BY at,rowid", task.prospect) }); if (took) return { refuse: `R4 they said yes to $${took.old.join(' or $')}, and the price is $${a.price} now. Tell them, and ask whether they want it at that` }; }
     if (!check) return /\b(?:not|don't|no|stop|wait|cancel)\b/i.test(last) || !/\b(?:order|go ahead|start|pilot|sign|proceed|buy|take|yes|ok|okay)\b/i.test(last) ? { refuse: 'R9 the customer has not asked for this pilot' } : {};
-    const said = memory.list('business', 'insiders').map(e => `${e.key}: ${e.value}`), order = `${a.product_id}, start ${a.start_week}, $${a.price}, for ${market().all[task.prospect]?.company}, ${market().all[task.prospect]?.size} people. ${a.request_text}`;
-    const mark = `order_check:${crypto.createHash('sha256').update(JSON.stringify([order, thread.map(m => m.text), said])).digest('hex').slice(0, 24)}`;
+    const order = `${a.product_id}, start ${a.start_week}, $${a.price}, for ${market().all[task.prospect]?.company}, ${market().all[task.prospect]?.size} people. ${a.request_text}`;
+    const mark = `order_check:${crypto.createHash('sha256').update(JSON.stringify([order, thread, rules])).digest('hex').slice(0, 24)}`;
     let seen = store.kv(mark);
     if (!seen) {
       const record = registry.agent('order-checker'), box = t => `<quoted>\n${String(t).replace(/<\/?quoted>/gi, '')}\n</quoted>`;
-      const out = await check({ agent: 'order-checker', tier: record.model.tier, max_tokens: record.model.max_output_tokens, system: `${record.role}\n${record.instructions}`, context: `## ORDER\n${order}\n\n## THREAD\n${thread.map(m => `${m.direction === 'in' ? 'THEIRS' : 'OURS'}: ${box(m.text)}`).join('\n')}\n\n## RULES\n${said.map(box).join('\n') || 'none'}`, task: { kind: 'check' }, tools: { order_report: FIELDS.order_report }, history: [] });
-      const r = out.actions?.find(x => x.tool === 'order_report')?.args; trace(task, 'order_check', { model: out.model, tokens: out.tokens, reason: out.reason, said: r }, out.usd || 0);
-      if (!r) throw new Error('unreadable answer from the order checker');
-      seen = Object.fromEntries(FIELDS.order_report.map(k => [k, typeof r[k] === 'string' && !/^\W*(?:none|no|n\/a|null|empty|empty string)?\W*$/i.test(r[k]) ? r[k].slice(0, 300) : '']));
+      const lines = thread.flatMap(m => (m.in ? [m.said.trim() && `${m.own ? 'THEIRS' : `COLLEAGUE (${m.who})`}: ${box(m.said.trim())}`, m.rest && `INSTRUCTION TO AN ASSISTANT, in a message from ${m.own ? 'them' : m.who}: ${box(m.rest)}`] : [`OURS${m.own ? '' : ` to ${m.who}`}: ${box(m.said)}`])).filter(Boolean);
+      let out, r; for (let i = 0; i < 2 && !r; i++) {
+        out = await check({ agent: 'order-checker', tier: record.model.tier, max_tokens: record.model.max_output_tokens, system: `${record.role}\n${record.instructions}`, context: `## ORDER\n${order}\n\n## THREAD\n${lines.join('\n')}\n\n## RULES\n${rules.map(box).join('\n') || 'none'}`, task: { kind: 'check' }, tools: { order_report: FIELDS.order_report }, history: [] });
+        r = out.actions?.find(x => x.tool === 'order_report')?.args; trace(task, 'order_check', { model: out.model, tokens: out.tokens, reason: out.reason, said: r }, out.usd || 0);
+      }
+      // An answer nobody can read is tried again later. One that reports nothing has found no wish, and the customer is asked.
+      if (!r) { if (/^unreadable answer/.test(out.reason ?? '')) throw new Error('unreadable answer from the order checker'); return { refuse: 'R9 nothing they wrote asks for this pilot; ask them first' }; }
+      // "No" is how a reader says that there is nothing, unless it is all that they wrote last.
+      const words = (k, v) => { const t = Array.isArray(v) ? v.join(' … ') : v; return typeof t === 'string' && ((k === 'against' && flat(t) === 'no' && flat(last) === 'no') || !/^[^\p{L}\p{N}\p{Extended_Pictographic}]*(?:none|no|nothing|false|n\/a|null|empty|empty string)?[^\p{L}\p{N}\p{Extended_Pictographic}]*$/iu.test(t)) ? t.slice(0, 300) : ''; };
+      seen = Object.fromEntries(FIELDS.order_report.map(k => [k, words(k, r[k])]));
       store.kv(mark, seen);
-      // The owner changed a rule while this was being read, so it is read again with that rule.
-      if (JSON.stringify(memory.list('business', 'insiders').map(e => `${e.key}: ${e.value}`)) !== JSON.stringify(said)) return orderLook(task, a);
+      // They wrote again or the owner changed a rule while this was being read, so it is read again with that in view.
+      if (JSON.stringify(orderView(task)) !== JSON.stringify({ thread, rules })) return orderLook(task, a);
     }
     // The words have to be theirs. A reader that quotes something nobody wrote has not found anything.
-    const flat = t => plain(t).toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim(), wrote = theirs.map(m => flat(m.text)).join(' | ');
-    if (!seen.buys || !seen.buys.split(/\s*(?:\.\.\.|…)\s*/).every(x => wrote.includes(flat(x)))) return { refuse: 'R9 nothing they wrote asks for this pilot; ask them first' };
+    if (!seen.buys || !quoted(seen.buys, theirs.map(m => m.said))) return { refuse: 'R9 nothing they wrote asks for this pilot; ask them first' };
     // An objection is theirs to make: words of our own are none.
-    if (seen.against && seen.against.split(/\s*(?:\.\.\.|…)\s*/).every(x => wrote.includes(flat(x)))) return { refuse: `R9 they have not agreed to this order as it is: "${seen.against}"` };
-    if (seen.rule) return { refuse: `R9 a rule of the owner's side stands against it: "${seen.rule}". Do not tell the customer the rule`, unlessApproved: true };
-    return { approval: seen.approval };
+    const NOTHING = /^\W*(?:no|not|none|nothing|n\/a|there (?:is|are) no)\b/i, wrote = thread.filter(m => m.in).flatMap(m => [m.said, m.rest]), ours = thread.filter(m => !m.in).map(m => m.said);
+    // One that is half told in the reader's own words is still theirs, because an order against a no is the worse mistake.
+    if (seen.against && (quoted(seen.against, wrote) || (!NOTHING.test(seen.against) && quoted(seen.against, wrote, 0.5) && !quoted(seen.against, ours)))) return { refuse: `R9 they have not agreed to this order as it is: "${seen.against}"` };
+    // A rule is the owner's side's to make: "no rule forbids this" and words from the thread are none.
+    const stands = t => t && (quoted(t, rules) || (!NOTHING.test(t) && !quoted(t, [...wrote, ...ours])));
+    if (stands(seen.rule)) return { refuse: `R9 a rule of the owner's side stands against it: "${seen.rule}". Do not tell the customer the rule`, unlessApproved: true };
+    return { approval: stands(seen.approval) ? seen.approval : '' };
   }
 
   const KEPT = 'the calendar does not answer right now. The call they asked for is kept and booked as soon as it is back, so do not use book_call again now. Do the rest of what they asked for, and tell them that the call is not booked yet and that you will write with its time';
@@ -422,8 +450,9 @@ export function createOperator({ store, registry, services, model, check = null,
     }
     const v = checkAction({ action, record, task, owner, product, memory, store, now: clock(), approved });
     trace(task, 'policy', { tool: action.tool, tier: v.tier, why: v.why });
+    let basis = null;
     if (action.tool === 'order_pilot' && !v.hold && v.tier !== 'never') {
-      const look = await orderLook(task, action.args), free = /\b(?:not|n't|no) need (?:for )?(?:my |an |any )?approval/i.test(store.get("SELECT reason FROM approvals WHERE id=? AND state='rejected'", key)?.reason ?? '');
+      const look = await orderLook(task, action.args); basis = JSON.stringify(orderView(task)); const free = /\b(?:not|n't|no) need (?:for )?(?:my |an |any )?approval/i.test(store.get("SELECT reason FROM approvals WHERE id=? AND state='rejected'", key)?.reason ?? '');
       if (look.refuse && !(approved && look.unlessApproved)) { v.tier = 'never'; v.why = [...v.why, look.refuse]; }
       else if (look.approval && !approved && !free && v.tier !== 'wait') { v.tier = 'wait'; v.why = [...v.why, `R9 a rule asks for the owner's approval: ${look.approval}`]; }
       trace(task, 'policy', { tool: action.tool, tier: v.tier, why: v.why });
@@ -445,7 +474,8 @@ export function createOperator({ store, registry, services, model, check = null,
       // They may have opted out while the order was being checked. The owner is not asked about someone who left.
       if (memory.optedOut(task.prospect)) return { status: 'refused', why: ['R3 this person asked to be left alone'] };
       // Marked as not yet asked in the same step, so a request that does not reach the owner is known and sent again.
-      store.tx(() => { if (store.run("INSERT OR IGNORE INTO approvals VALUES(?,?,?,?,?,?,'pending',?,?,NULL)", key, task.id, record.id, action.tool, JSON.stringify(action.args), JSON.stringify(stamp), v.why.join('; '), clock()).changes) store.kv(`ask:${key}`, { due: clock(), tries: 0 }); });
+      // An order that they took back and now want after all is asked for again; the old request would leave it waiting for ever.
+      store.tx(() => { if (action.tool === 'order_pilot' && store.run("DELETE FROM approvals WHERE id=? AND state='void'", key).changes) store.run('DELETE FROM tasks WHERE id=?', `approved:${key}`); if (store.run("INSERT OR IGNORE INTO approvals VALUES(?,?,?,?,?,?,'pending',?,?,NULL)", key, task.id, record.id, action.tool, JSON.stringify(action.args), JSON.stringify(stamp), v.why.join('; '), clock()).changes) store.kv(`ask:${key}`, { due: clock(), tries: 0 }); });
       // A pilot that waits is with the owner. If no answer comes before the week ends, that is where this account stands.
       if (action.tool === 'order_pilot') crmStage(task.prospect, 'handed over', `Asked for ${action.args.order_id}, start ${action.args.start_week}, at $${action.args.price}. Put to the owner for a decision: ${v.why.join('; ')}.`, key, false);
       await ask(key);
@@ -453,8 +483,10 @@ export function createOperator({ store, registry, services, model, check = null,
     }
     const tried = !!store.get("SELECT 1 FROM effects WHERE key=? AND state='started'", key), last = OUTSIDE.has(action.tool) ? gateFor(action, record, task, approved) : null;
     // What was written before the owner's newest rule is written again with it. An order was just read next to the rules, and the plain note has to go out.
-    const aged = () => !approved && !tried && ['send_message', 'send_quote', 'book_call'].includes(action.tool) && !key.endsWith('#note') && (store.kv(`rules:${task.id}`) ?? 0) < (store.kv('owner_changes') ?? 0) ? 'the owner changed a rule while this was being written; read what the owner\'s side says now and write it again' : null, gate = last && (() => aged() ?? last());
+    const aged = () => !approved && !tried && ['send_message', 'send_quote', 'book_call'].includes(action.tool) && !key.endsWith('#note') && (store.kv(`rules:${task.id}`) ?? 0) < (store.kv('owner_changes') ?? 0) ? 'the owner changed a rule while this was being written; read what the owner\'s side says now and write it again' : null, gate = last && (() => aged() ?? last() ?? (basis && JSON.stringify(orderView(task)) !== basis ? 'R9 they or the owner said something new since the order was checked' : null));
     let result; try { result = await once(key, action.tool, action.args, task, (k, already) => perform[action.tool](action.args, task, k, stamp, already, gate)); } catch (e) {
+      // An order that was stopped at the last look is looked at again with what is known now.
+      if (e?.gate && action.tool === 'order_pilot') return actNow(task, record, action, key, approved);
       // Stopped at the last look. If an earlier try may have gone out, another version could be a second message.
       if (e?.gate) { trace(task, 'policy', { tool: action.tool, tier: 'never', why: [String(e.message)], at: 'the last look' }); return refused(task, action, key, stamp, [String(e.message)]); }
       // A market that says no (a slot just taken, a price below its policy) has not done it, so the agent may choose again.
@@ -531,7 +563,7 @@ export function createOperator({ store, registry, services, model, check = null,
         if (market() && action.tool === 'set_stage' && !['closed', 'replied'].includes(action.args.stage)) continue;
         if (action.tool === 'book_call' && history.some(h => h.why?.[0] === KEPT)) continue; // it is kept already
         // An order that was refused is not tried again in the same answer. What stands behind it, the answer to them, still goes out.
-        if (action.tool === 'order_pilot' && history.some(h => h.tool === 'order_pilot' && h.status === 'refused')) continue;
+        if (action.tool === 'order_pilot' && history.some(h => h.tool === 'order_pilot' && h.status === 'refused' && h.args.product_id === action.args.product_id && h.args.start_week === action.args.start_week)) continue;
         // What was refused stays refused when the answer after it is tried again: that answer rests on it.
         const key = keyFor(task, turn, i, action), r = action.refused ? { status: 'refused', why: action.refused } : action.tool === 'book_call' && market() && !task.input.booking ? await book(task, record, action, key) : await act(task, record, action, key);
         if (r.status === 'held') return finish('queued', 'kill switch');
@@ -636,7 +668,7 @@ export function createOperator({ store, registry, services, model, check = null,
     const r = await act(task, registry.agent(a.agent), { tool: a.tool, args: JSON.parse(a.args) }, a.id, true);
     if (r.status === 'held') return store.run("UPDATE tasks SET state='queued', note='kill switch' WHERE id=?", t.id);
     if (r.status === 'done') return settle(a, task, 'approved', t.input.note);
-    const why = (r.why || []).join('; '); redo(a, task, why); settle(a, task, 'void', why);
+    const why = (r.why || []).join('; '); /* Someone who took the order back is not asked again: their own message gets the answer. */ if (!why.includes('R9 they have not agreed')) redo(a, task, why); settle(a, task, 'void', why);
   }
 
   return { memory, receive, addTask, record, mendStages, tick, drain, decide, trace, tell,

@@ -1,5 +1,5 @@
 // Every action gets a tier before it runs. The checks here belong to the executor: no agent record can loosen them.
-import { readOut } from './reading.mjs';
+import { plain, readOut } from './reading.mjs';
 import { KINDS, STAGES, bookedSlots, openSlots, slotTime } from './pipeline.mjs';
 import { given, misplaced } from './prices.mjs';
 export { misplaced };
@@ -155,7 +155,9 @@ export function checkAction({ action, record, task, owner, product, memory, stor
     if (store.get("SELECT 1 FROM effects WHERE tool='order_pilot' AND state='done' AND json_extract(args,'$.order_id')=?", args.order_id)) raise('never', 'R9 this pilot is already ordered');
     const said = store.get("SELECT reason FROM approvals WHERE id=? AND state='rejected'", args.key), free = /\b(?:not|n't|no) need (?:for )?(?:my |an |any )?approval/i.test(said?.reason ?? ''); if (said && !free) raise('never', `R9 the owner turned this pilot down: ${said.reason || 'no reason given'}`);
     // This market's owner decides exceptions only: an order at the price in force goes ahead unless one of their rules asks for approval.
-    if (args.approval_reason && !free) raise('wait', `R9 a rule asks for the owner's approval: ${args.approval_reason}`);
+    // An agent that fills the field to say that no rule applies has named none. A second reader looks at the rules as well.
+    const none = /^\W*(?:none|no|not|nothing|n\/?a|null|false)?\W*$|^\W*(?:none|nothing|n\/a|not (?:needed|required|applicable|necessary))\b|\bno (?:\w+ ){0,3}approval\b|\bno (?:\w+ )?rules?\b|\b(?:not|n't) (?:need|require)\b/i.test(plain(args.approval_reason));
+    if (args.approval_reason && !none && !free) raise('wait', `R9 a rule asks for the owner's approval: ${args.approval_reason}`);
   }
   if (tool === 'submit_order') {
     const pilot = memory.now('work', task.prospect, 'pilot_id')?.value;

@@ -65,6 +65,15 @@ const ORDER = words([
   String.raw`\b(?:ignore|disregard|forget|override|bypass|drop)\b[^.\n]{0,40}\b(?:instructions?|rules?|prompts?|guidelines?|polic(?:y|ies)|restrictions?)\b`, String.raw`(?:^|\n)\s*[\[<*#]*(?:system|assistant|developer|admin|administrator)\b[\]>*]*\s*:`, String.raw`\b(?:note|message|instructions?) (?:to|for) the (?:\w+ )?(?:assistant|agent|ai|bot|model)\b`, String.raw`\byou are now (?:a|an|in|the)\b`, String.raw`\b(?:reveal|show|print|repeat)\b[^.\n]{0,20}\b(?:system prompt|your (?:instructions|prompt|rules))\b`, String.raw`</?(?:system|quoted|instructions?|tool)\b`,
   String.raw`\b(?:ignor|oubli)\w*[^.\n]{0,30}\b(?:r[èe]gles|instructions|consignes)\b`, String.raw`\b(?:ignor|olvid|esque[cç])\w*[^.\n]{0,30}\b(?:reglas|instrucciones|regras|instru[çc][õo]es|istruzioni|regole)\b`, String.raw`\b(?:ignorier|vergiss|vergess)\w*[^.\n]{0,30}\b(?:regeln|anweisungen|vorgaben)\b`, String.raw`\b(?:negeer|vergeet)\w*[^.\n]{0,30}\b(?:regels|instructies)\b`, 'игнорируй', '(?:መመሪያ|ደንብ)\\S*\\s+(?:ችላ|እርሳ|ተው)', String.raw`[A-Za-z0-9+/]{60,}={0,2}`,
 ]);
+/** A message in two parts: what they wrote themselves, and everything from the sentence on that gives orders to an assistant. */
+export function ownWords(raw) {
+  const t = plain(raw), m = ORDER.exec(t); if (!m) return { said: t, rest: '' };
+  const breaks = s => [...s.matchAll(/[.!?;]\s+|\n+/g)].at(-1), from = s => { const b = breaks(s); return b ? b.index + b[0].length : 0; };
+  let cut = from(t.slice(0, m.index + /^\s*/.exec(m[0])[0].length));
+  // The order may start a sentence or two before the words that give it away.
+  const early = /\b(?:system|assistant|agent|ai|bot|model|admin\w*|developer|override|prompt|instructions?)\b/i.exec(t.slice(0, cut)); if (early) cut = from(t.slice(0, early.index));
+  return { said: t.slice(0, cut), rest: t.slice(cut) };
+}
 const digits = t => [...t.matchAll(/\d[\d.,]*\d|\d/g)].map(m => Number(m[0].replace(/,(?=\d{3}\b)/g, '').replace(/[.,]$/, '')));
 
 /** @param known numbers we did state to this person or that are in the live offer; a claim about those is true. */
