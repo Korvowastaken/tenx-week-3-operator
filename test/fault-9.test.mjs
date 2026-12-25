@@ -102,9 +102,9 @@ async function setup({ fault = {} } = {}) {
 }
 
 test('a booked call survives a hand-over about terms, and not one about a need we cannot meet', async () => {
-  const x = await setup(); await x.mail('Can we have a call?'); await x.mail('Is there a discount?'); assert.equal(x.w.crm.l1.stage, 'call_booked'); assert.match(x.w.crm.l1.reason, /Call booked at s1\..*discount/);
+  const x = await setup(); await x.mail('Can we have a call?'); await x.mail('Is there a discount?'); assert.equal(x.w.crm.l1.stage, 'call_booked'); assert.match(x.w.crm.l1.reason, /^Call booked at s1\./); assert.ok(x.w.calls.some(c => c.name === 'teamchat_post' && /discount/.test(c.text)), 'the owner hears of it in words');
   await x.mail('We need FedRAMP High.'); assert.equal(x.w.crm.l1.stage, 'handed_to_owner'); assert.match(x.w.crm.l1.reason, /^Requires FedRAMP/);
-  await x.mail('What does it cost?'); await x.mail('Then it is not for us.'); assert.equal(x.w.crm.l1.stage, 'handed_to_owner'); assert.match(x.w.crm.l1.reason, /FedRAMP.*no budget/);
+  await x.mail('What does it cost?'); await x.mail('Then it is not for us.'); assert.equal(x.w.crm.l1.stage, 'handed_to_owner'); assert.match(x.w.crm.l1.reason, /FedRAMP/); assert.ok(x.w.calls.some(c => c.name === 'teamchat_post' && /said no since.*no budget/.test(c.text)));
 });
 
 test('a hand-over for a discount that later becomes an order ends as the order', async () => {
@@ -140,7 +140,7 @@ test('a colleague who asks the price after an opt-out does not reopen the accoun
 test('a pilot that waits for the owner is with the owner, and moves on with the decision', async () => {
   for (const status of ['approved', 'rejected']) {
     const x = await setup(); await x.mail('Please order the pilot, with your approval.'); assert.equal(x.w.crm.l1.stage, 'handed_to_owner'); assert.match(x.w.crm.l1.reason, /week-3.*\$4000/);
-    Object.assign(x.w.approvals.ap1, { status, note: 'Not this month.' }); await x.tick(); assert.equal(x.w.crm.l1.stage, status === 'approved' ? 'pilot_ordered' : 'handed_to_owner'); if (status === 'rejected') assert.match(x.w.crm.l1.reason, /^The owner turned down .*Not this month/);
+    Object.assign(x.w.approvals.ap1, { status, note: 'Not this month.' }); await x.tick(); assert.equal(x.w.crm.l1.stage, status === 'approved' ? 'pilot_ordered' : 'handed_to_owner'); assert.equal(x.w.calls.filter(c => c.name === 'crm_upsert_lead' && c.stage === 'handed_to_owner').length, 1, 'written once');
   }
 });
 
