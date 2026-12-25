@@ -32,9 +32,9 @@ const unwrap = r => {
 
 export function worldClient({ url, token, fetchImpl = fetch, timeoutMs = 30000 }) {
   let session = null, protocol = null, n = 0;
-  async function rpc(method, params, note = false) {
+  async function rpc(method, params, note = false, limit = timeoutMs) {
     const lost = e => { throw failure(`world ${method}: ${e.message}`, { outage: true, undone: NEVER_LEFT.has(e.cause?.code) }); };
-    const r = await fetchImpl(url, { method: 'POST', signal: AbortSignal.timeout(timeoutMs), body: JSON.stringify({ jsonrpc: '2.0', method, params, ...(note ? {} : { id: ++n }) }),
+    const r = await fetchImpl(url, { method: 'POST', signal: AbortSignal.timeout(limit), body: JSON.stringify({ jsonrpc: '2.0', method, params, ...(note ? {} : { id: ++n }) }),
       headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream', ...(token ? { authorization: `Bearer ${token}` } : {}), ...(session ? { 'mcp-session-id': session } : {}), ...(protocol ? { 'mcp-protocol-version': protocol } : {}) } }).catch(lost);
     session = r.headers.get('mcp-session-id') || session;
     if (!r.ok) throw failure(`world ${method}: HTTP ${r.status}`, byStatus(r.status));
@@ -47,7 +47,7 @@ export function worldClient({ url, token, fetchImpl = fetch, timeoutMs = 30000 }
   return {
     async connect() { const r = await rpc('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'operator-agent', version: '0.1.0' } }); protocol = r.protocolVersion; await rpc('notifications/initialized', {}, true); return this; },
     async tools() { const all = []; let cursor; do { const r = await rpc('tools/list', cursor ? { cursor } : {}); all.push(...r.tools); cursor = r.nextCursor; } while (cursor); return all; },
-    call: async (name, args) => unwrap(await rpc('tools/call', { name, arguments: args })),
+    call: async (name, args, { limitMs } = {}) => unwrap(await rpc('tools/call', { name, arguments: args }, false, limitMs)),
   };
 }
 
