@@ -127,6 +127,7 @@ export function checkAction({ action, record, task, owner, product, memory, stor
     if (args.kind === 'first-message' && store.get("SELECT 1 FROM messages WHERE prospect=? AND direction='out'", args.prospect)) raise('never', 'the first message was already sent');
   }
   if (tool === 'send_quote' && product) {
+    if (market && tooSmall(store, task.prospect)) raise('never', 'R9 the owner has to approve this company first, and until then no quote is recorded for them: use send_message, which may name the price, and say that their request is with the owner');
     // In a market the owner's list price is approved; a discount is asked for by the executor before it is sent.
     if (!market) raise('wait', 'a quote waits for the owner');
     // The name may be loose when only one price can be meant. The number is always checked, and the owner still approves.
