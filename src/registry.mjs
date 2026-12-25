@@ -15,7 +15,7 @@ export const Owner = z.strictObject({ id, version, name: z.string(), voice: z.st
   limits: z.strictObject({ model_usd_per_day: z.number().positive(), followup_days: z.number().positive(), followups_total: z.number().int().nonnegative(), max_discount_pct: z.number().min(0).max(100), answers_per_day: z.number().int().positive().default(8), answers_per_week: z.number().int().positive().default(20) }),
   rules: z.array(z.strictObject({ id: z.string().regex(/^R\d+$/), scope: z.string(), text: z.string() })).min(10) });
 export const Product = z.strictObject({ id, version, status: z.enum(['draft', 'live', 'paused', 'retired']), owner: id, delivers: z.string(), fits: z.array(z.string()).min(1), currency: z.string().length(3),
-  prices: z.record(z.string(), z.number().positive()), pilot_terms: z.string().optional(),
+  prices: z.record(z.string(), z.number().positive()), per: z.record(z.string(), z.string()).optional(), pilot_terms: z.string().optional(),
   evidence: z.array(z.strictObject({ id, claim: z.string(), file: z.string().min(3) })), limits: z.array(z.string()).min(1),
   delivery: z.strictObject({ channel: z.string(), submit: z.string(), track: z.string() }), capacity: z.strictObject({ pilots: z.number().int().positive(), lead_time_days: z.number().positive() }),
   objections: z.array(z.strictObject({ asks: z.string(), answer: z.string(), evidence: z.array(id).default([]) })) })

@@ -1,6 +1,8 @@
 // Every action gets a tier before it runs. The checks here belong to the executor: no agent record can loosen them.
 import { readOut } from './reading.mjs';
 import { KINDS, STAGES, bookedSlots } from './pipeline.mjs';
+import { given, misplaced } from './prices.mjs';
+export { misplaced };
 const STRICT = { act: 0, act_and_tell: 1, wait: 2, never: 3 };
 const strictest = (a, b) => (STRICT[a] >= STRICT[b] ? a : b);
 const DAY = 86400000;
@@ -12,19 +14,6 @@ const OTHER = { EUR: /[$£]\s*\d|\b(?:USD|GBP)\b|\d\s*(?:dollars|pounds)\b/i, US
 const foreign = (text, currency) => !!OTHER[currency]?.test(String(text));
 const bare = text => [...String(text).matchAll(/(\d[\d.,]*)\s*(?:per|for (?:each|every)|a|an|each) (?:accepted |finished )?(?:change|pilot|audit|review)\b/gi)].map(m => Number(m[1].replace(/[.,]$/, '').replace(/,(?=\d{3}\b)/g, '').replace(',', '.')));
 
-/** Amounts said of the wrong product: "Product A is $600" when 600 is what Product B costs. */
-export function misplaced(text, product, item = null) {
-  const names = product.delivers.split('; ').map(d => /^([a-z][\w-]*): ([^(.]+)/.exec(d)).filter(Boolean).map(m => ({ id: m[1], re: new RegExp(`\\b(?:${m[1].replace(/-/g, '[ -]')}|${m[2].trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&')})\\b`, 'i') }));
-  const all = Object.entries(product.prices), bad = []; let last = item ? names.filter(n => n.id === item.split(' ')[0]) : [];
-  for (const c of String(text).split(/(?<=[.!?;])\s+|\n+/)) {
-    const here = names.filter(n => n.re.test(c)); if (here.length) last = here;
-    for (const a of amounts(c)) {
-      const mine = all.filter(([k]) => !last.length || last.some(n => k.startsWith(`${n.id} `))), fits = mine.filter(([k]) => !/\bpilot\b/i.test(c) || here.length > 1 || /pilot/.test(k));
-      if (!fits.some(([, v]) => v === a)) bad.push(a);
-    }
-  }
-  return bad;
-}
 /** Says that a pilot is placed or a call is booked, as a fact. */
 const DONE = { order: /\b(?:pilot|order|request)\b[^.!?]{0,80}?\b(?:is|are|has been|have been|was|'s|now)\s+(?:now |already |all )?(?:placed|ordered|approved|confirmed|in place)\b|\b(?:i have|i've|we have|we've) (?:now |just |already )?(?:placed|ordered|confirmed) (?:your|the|a)\b[^.!?]{0,60}\b(?:pilot|order)\b/i,
   call: /\bcall\b[^.!?]{0,60}?\b(?:is|has been|'s)\s+(?:now |already )?(?:booked|confirmed|set)\b|\b(?:i have|i've|we have|we've) (?:now |just |already )?booked\b/i }, OPEN = /\b(?:not|n't|once|until|when|if|before|after|unless|as soon as|waits?|waiting|with (?:the|our) owner|for (?:the owner's )?approval)\b/i;
@@ -56,19 +45,22 @@ export function checkAction({ action, record, task, owner, product, memory, stor
       // What this account really ordered at an earlier price, by the owner's exception, may be named to them.
       const ordered = lead ? store.all("SELECT args FROM effects WHERE tool='order_pilot' AND state='done'").map(r => JSON.parse(r.args)).filter(o => o.order_id?.startsWith(`pilot-${lead}-`)) : [];
       for (const o of ordered) live.add(o.price);
+      const heard = market ? store.all("SELECT direction, text FROM messages WHERE prospect=? AND kind!='auto' ORDER BY at DESC, rowid DESC", task.prospect) : [], theirs = [...heard.filter(m => m.direction === 'in').map(m => m.text), memory.now('prospect', task.prospect, 'when_asked')?.value ?? ''].join('\n');
+      // What the text gives as a price. In a market that leaves out an earlier price told as past, their own figures, and what we say no to.
+      const said = market ? given(args.text, { was: store.kv('was_prices') ?? {}, theirs, prices: product.prices, facts: product.evidence.map(e => e.claim).join('\n') }) : args.text;
       // Only a quote may state a price of its own, and the quote check below ties that price to the live one.
-      const wrong = [...new Set([...amounts(args.text), ...bare(args.text), ...(tool === 'send_message' && args.price != null ? [Number(args.price)] : [])])].filter(a => !live.has(a) && !(tool === 'send_quote' && a === args.price));
+      const wrong = [...new Set([...amounts(said), ...(market ? [] : bare(said)), ...(tool === 'send_message' && args.price != null ? [Number(args.price)] : [])])].filter(a => !live.has(a) && !(tool === 'send_quote' && a === Number(args.price)));
       if (market) {
-        const off = misplaced(args.text, product, tool === 'send_quote' ? String(args.item ?? '') : null).filter(a => !ordered.some(o => o.price === a) && !wrong.includes(a));
-        if (off.length) raise('never', `R4 ${off.join(', ')} is not the price of what this sentence names`);
-        if (tool === 'send_quote' && !amounts(args.text).includes(Number(args.price))) raise('never', 'R4 the text of a quote has to give the price that is quoted');
+        const off = misplaced(said, product, tool === 'send_quote' ? String(args.item ?? '').replace(/^price /i, '') : null, { quoted: tool === 'send_quote' ? Number(args.price) : null, talk: heard.slice(0, 4).map(m => m.text) }).filter(a => !ordered.some(o => o.price === a) && !wrong.includes(a));
+        if (off.length) raise('never', `R4 ${off.join(', ')} is not the price of what this sentence names. Today: ${Object.entries(product.prices).map(([k, v]) => `${k} $${v}${product.per?.[k] ? ` per ${product.per[k]}` : ''}`).join(', ')}. Name the product beside each price`);
+        if (tool === 'send_quote' && !amounts(said).includes(Number(args.price))) raise('never', 'R4 the text of a quote has to give the price that is quoted');
         if (!ordered.length && claims(args.text, DONE.order)) raise('never', 'R9 no pilot is placed for them yet, so do not say that it is');
         if (lead && !bookedSlots(store).some(b => market.all[b.prospect]?.lead === lead) && claims(args.text, DONE.call)) raise('never', 'no call is booked for them yet: use book_call first');
       }
-      if (foreign(args.text, product.currency)) raise('never', `R4 ${product.id} is priced in ${product.currency}`);
+      if (market ? said.split(/(?<=[.!?;])\s+|\n+/).some(c => /\d/.test(c) && foreign(c, product.currency)) : foreign(args.text, product.currency)) raise('never', `R4 ${product.id} is priced in ${product.currency}`);
       if (wrong.length) raise('never', `R4 ${wrong.join(', ')} is not a price in ${product.id} v${product.version}`);
       // The owner changed something about money that code could not place, so no price goes out on our own word.
-      if (store.kv('price_unclear') && (amounts(args.text).length || bare(args.text).length)) raise('wait', 'R4 the owner changed a price and it is not yet clear which one');
+      if (store.kv('price_unclear') && (amounts(said).length || (!market && bare(said).length))) raise('wait', 'R4 the owner changed a price and it is not yet clear which one');
       const known = new Set(product.evidence.map(e => e.id));
       const bad = (args.claims || []).filter(c => !known.has(c));
       if (bad.length) raise('never', `R7 no evidence for ${bad.join(', ')}`);
@@ -120,6 +112,7 @@ export function checkAction({ action, record, task, owner, product, memory, stor
     const names = Object.keys(product.prices), list = product.prices[names.length === 1 ? names[0] : String(args.item).replace(/^price /i, '')];
     if (!list) raise('never', `R4 ${product.id} has no price called ${args.item}; item must be one of: ${names.join(', ')}`);
     else if (Math.abs(args.price - list * (1 - (args.discount_pct || 0) / 100)) > 0.01) raise('never', `R4 ${args.price} does not follow from the live price ${list}`);
+    if (args.discount_pct < 0) raise('never', 'R4 nobody pays more than the live price');
     if ((args.discount_pct || 0) > owner.limits.max_discount_pct) raise('never', `R5 ${args.discount_pct}% is above the owner's limit`);
   }
   if (tool === 'book_call') {

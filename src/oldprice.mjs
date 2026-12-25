@@ -2,6 +2,7 @@
 // holds is the owner's decision: code spots it, and neither price is treated as agreed until then.
 import { amounts } from './policy.mjs';
 import { plain } from './reading.mjs';
+import { given } from './prices.mjs';
 
 const TAKES = /\b(?:yes|yep|sure|ok|okay|agreed?|deal|accept(?:ed)?|works|perfect|sounds good|go ahead|let'?s (?:go|do|start)|sign(?:ed)?|order|proceed|start|we'?ll take|i'?ll take|happy with|fine)\b/i;
 const NOT = /\b(?:not|never|no longer|cannot|can't|don't|doesn't|won't|isn't)\b|\btoo (?:much|high|expensive)\b/i;
@@ -13,7 +14,7 @@ const numbers = t => [...plain(t).matchAll(/(\d[\d.,]*)\s?(k\b)?/gi)].map(m => N
 export function takesOldPrice({ text, ours, product }) {
   if (!product) return null;
   const live = new Set(Object.values(product.prices)), here = `${product.id} v${product.version}`;
-  const priced = ours.map(m => ({ sums: amounts(m.text), stale: m.product?.startsWith(`${product.id} v`) && m.product !== here })).filter(m => m.sums.length);
+  const priced = ours.map(m => ({ sums: amounts(given(m.text)), stale: m.product?.startsWith(`${product.id} v`) && m.product !== here })).filter(m => m.sums.length);
   const old = [...new Set(priced.filter(m => m.stale).flatMap(m => m.sums))].filter(a => !live.has(a)); if (!old.length) return null;
   const said = numbers(text), named = old.filter(a => said.includes(a));
   // They name the old price and not today's, or they say yes and the last price they saw from us is an old one.

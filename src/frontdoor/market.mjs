@@ -11,7 +11,7 @@ const money = t => Number(String(t).replace(/,/g, ''));
 
 /** The products and prices the owner's pages name: "- product-a: Name (what it is). Pilot price: $4,000 (400000 cents)." */
 export function readOffer(pages) {
-  const products = [], prices = {}, evidence = [], limits = [];
+  const products = [], prices = {}, per = {}, evidence = [], limits = [];
   for (const { text } of pages) {
     for (const [, id, line] of text.matchAll(/^\s*[-*]\s*([a-z][\w-]*)\s*:\s*(.*\$\s?\d.*)$/gm)) {
       // A page may still show the earlier price beside the new one.
@@ -20,7 +20,7 @@ export function readOffer(pages) {
         // The words just before an amount name it. What stands in brackets is the same amount in cents.
         const before = rest.slice(0, m.index).replace(/\([^)]*\)/g, ' ').split(/[.;,]\s|\$\s?[\d,.]+(?:\s*\/\s*\w+)?/).at(-1), label = slug(before.replace(/\bpric(?:e|ed|ing)\b|\bnow\b|\bis\b|\bat\b|\bto\b|\b(?:new|current|updated|list)\b|[:=]/gi, ' '));
         if (/^(?:was|were|old|previous|previously|formerly|before|until)(?:_|$)/.test(label)) continue;
-        found[label || 'price'] ??= money(m[1]);
+        if (!((label || 'price') in found)) { found[label || 'price'] = money(m[1]); const each = /^\s*(?:\([^)]*\)\s*)?(?:\/\s*|(?:per|an?|each|every) )(month|quarter|year|week|person|seat|user|engineer|developer|change)\b/i.exec(rest.slice(m.index + m[0].length)); if (each && !products.some(p => p.id === id)) per[`${id} ${label || 'price'}`] = each[1].toLowerCase(); }
       }
       if (products.some(p => p.id === id)) continue;
       products.push({ id, about: rest.split(/\.\s/)[0], text: rest, prices: found });
@@ -31,7 +31,7 @@ export function readOffer(pages) {
     }
     for (const m of text.matchAll(/^\s*(?:DO NOT|Do not|Never) claim .+$/gm)) limits.push(m[0].trim());
   }
-  return { products, prices, evidence, limits };
+  return { products, prices, per, evidence, limits };
 }
 
 const APPROVE = /\bapprov\w*|\bsign[ -]?off|\bpermission\b|\bask(?:s|ed)? me\b|\bcheck with\b|\b(?:come|comes|go|goes) (?:to|through|past) me\b|\bmy (?:ok|okay|yes|decision|call)\b/i;
@@ -163,7 +163,7 @@ export function writeOffer(root, pages, changed = {}, bare = false) {
   for (const [k, v] of Object.entries(old?.prices ?? {})) o.prices[k] ??= v;
   // Our own products are not for sale in this market.
   for (const f of fs.readdirSync(dir).filter(f => f.endsWith('.yaml') && f !== 'market-offer.yaml')) { const y = parse(fs.readFileSync(path.join(dir, f), 'utf8')); if (y.status !== 'retired') fs.writeFileSync(path.join(dir, f), stringify({ ...y, status: 'retired' })); }
-  const entry = { id: 'market-offer', version: old?.version ?? 1, status: 'live', owner: 'owner', delivers: [...o.products.map(p => `${p.id}: ${p.about}`), ...(old?.delivers.split('; ') ?? []).filter(d => /^[a-z][\w-]*: /.test(d) && !o.products.some(p => d.startsWith(`${p.id}: `)))].join('; '), fits: ['B2B software and engineering team'], currency: 'USD', prices: o.prices, evidence: o.evidence,
+  const entry = { id: 'market-offer', version: old?.version ?? 1, status: 'live', owner: 'owner', delivers: [...o.products.map(p => `${p.id}: ${p.about}`), ...(old?.delivers.split('; ') ?? []).filter(d => /^[a-z][\w-]*: /.test(d) && !o.products.some(p => d.startsWith(`${p.id}: `)))].join('; '), fits: ['B2B software and engineering team'], currency: 'USD', prices: o.prices, ...(Object.keys(o.per).length ? { per: o.per } : {}), evidence: o.evidence,
     limits: o.limits.length ? o.limits : ['Only what the evidence shows may be claimed.'], delivery: { channel: 'market', submit: 'crm_submit_delivery_order', track: 'crm_get_delivery_order' }, capacity: { pilots: 1, lead_time_days: 7 }, objections: [] };
   if (old && JSON.stringify({ ...old, version: 0 }) !== JSON.stringify({ ...entry, version: 0 })) entry.version = old.version + 1;
   fs.writeFileSync(`${file}.new`, stringify(entry)); fs.renameSync(`${file}.new`, file);

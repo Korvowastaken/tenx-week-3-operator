@@ -190,7 +190,9 @@ export function createOperator({ store, registry, services, model, check = null,
   };
   const perform = {
     async send_message(a, t, key, stamp, sent, gate) { const r = sent ? { found: 'already sent' } : await services.mail.send({ gate, to: t.prospect, text: a.text, key, kind: t.kind, claims: a.claims, channel: memory.now('work', t.prospect, 'channel')?.value }); store.run("INSERT OR IGNORE INTO messages VALUES(?,?,'out',?,?,?,?)", key, t.prospect, t.kind, a.text, JSON.stringify(stamp), clock()); if (['found', 'fit', undefined].includes(memory.now('work', t.prospect, 'stage')?.value)) perform.set_stage({ stage: 'contacted' }, t); return r; },
-    async send_quote(a, t, key, stamp, sent, gate) { if (market() && !sent) { const q = { gate, lead: market().all[t.prospect]?.lead, product_id: String(a.item).split(' ')[0], price: a.price, discount_pct: a.discount_pct || 0, approval_id: a.approval_id ?? '' }; if (q.lead) { await services.market('quote', { ...q, key: `quote:${key}` }); crmStage(t.prospect, 'quoted', `Quoted ${a.item} at $${a.price}${q.discount_pct ? ` (${q.discount_pct}% off, approved in ${q.approval_id})` : ' (list price)'}.`, key); } } return perform.send_message(a, { ...t, kind: 'quote' }, key, stamp, sent, gate); },
+    async send_quote(a, t, key, stamp, sent, gate) { let told = null; if (market() && !sent) { const q = { gate, lead: market().all[t.prospect]?.lead, product_id: String(a.item).replace(/^price /i, '').split(' ')[0], price: a.price, discount_pct: a.discount_pct || 0, approval_id: a.approval_id ?? '' }; if (q.lead) { await services.market('quote', { ...q, key: `quote:${key}` }); told = () => crmStage(t.prospect, 'quoted', `Quoted ${a.item} at $${a.price}${q.discount_pct ? ` (${q.discount_pct}% off, approved in ${q.approval_id})` : ' (list price)'}.`, key); } }
+      // The price may change between the record and the message, so it counts as proposed only when they have it.
+      const r = await perform.send_message(a, { ...t, kind: 'quote' }, key, stamp, sent, gate); told?.(); return r; },
     async book_call(a, t, key, stamp, booked, gate) { const r = booked ? { found: 'already booked' } : await services.calendar.book({ gate, who: t.prospect, slot: a.slot, key }); perform.set_stage({ stage: 'call booked', reason: `Call booked at ${a.slot}.` }, t); return r; },
     async order_pilot(a, t, key, stamp, placed, gate) {
       // Only a decision that was given is named. A request that is still open gives no right to order.
@@ -284,7 +286,7 @@ export function createOperator({ store, registry, services, model, check = null,
     const stamp = { owner: owner.version, product: product && `${product.id} v${product.version}`, agent: `${record.id} v${record.version}`, claims: action.args.claims ?? [] };
     if (store.get("SELECT 1 FROM effects WHERE key=? AND state='done'", key)) return { status: 'done', repeated: true };
     if (market() && action.tool === 'send_quote' && action.args.discount_pct > 0 && !action.args.approval_id) {
-      const id = await services.market('discount', { lead: market().all[task.prospect]?.lead, product_id: String(action.args.item).split(' ')[0], discount_pct: Number(action.args.discount_pct), reason: 'The customer asks for a discount.', key: `discount:${key}` });
+      const id = await services.market('discount', { lead: market().all[task.prospect]?.lead, product_id: String(action.args.item).replace(/^price /i, '').split(' ')[0], discount_pct: Number(action.args.discount_pct), reason: 'The customer asks for a discount.', key: `discount:${key}` });
       if (!id) { trace(task, 'policy', { tool: action.tool, tier: 'never', why: ['R5 no written decision of the owner for this discount'] }); return { status: 'refused', why: ['R5 the owner has given no written decision for this discount: the list price stands'] }; }
       action.args.approval_id = id;
     }
