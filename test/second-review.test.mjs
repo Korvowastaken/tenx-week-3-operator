@@ -106,3 +106,18 @@ test('7. a follow-up after a change works on nothing but the CRM policy while ot
   const x = await setup({ model: () => [say('Hello.')] }), s = x.s; s.store.kv('killed', true); await x.mail('Hi there, tell me more.'); s.store.kv('killed', false);
   const before = x.sent().length; await s.op.tick(1, 'record:policy:'); assert.equal(x.sent().length, before); await s.op.tick(5); assert.equal(x.sent().length, before + 1);
 });
+
+test('practice run 5: the same requirement is handed to the owner once, another one is a new hand-over', async () => {
+  const page = `${PAGE}\nDO NOT claim FedRAMP or on-prem air-gapped deployment.`, hand = reason => ({ tool: 'hand_over', args: { reason } });
+  const x = await setup({ page, model: r => { const last = r.context.split('They wrote').at(-1); return r.history.length ? [] : [hand(/FedRAMP/.test(last) ? 'Ana needs FedRAMP, which we do not have.' : /again/.test(last) ? 'Ana asks once more whether air-gapped on-prem deployment works. The owner decides.' : 'Ana asks for on-prem air-gapped hosting. We do not offer it.'), say(`We do not have that. (${last.length})`)]; } });
+  const posts = () => x.w.calls.filter(c => c.name === 'teamchat_post' && /Hand-over/.test(c.text)).length, stages = () => x.w.calls.filter(c => c.name === 'crm_upsert_lead' && c.stage === 'handed_to_owner').length;
+  await x.talk('Do you run air-gapped on-prem?'); assert.deepEqual([posts(), stages()], [1, 1]); await x.talk('I ask again: air-gapped on-prem?', 'ana', 2); assert.deepEqual([posts(), stages(), x.sent().length], [1, 1, 2]);
+  await x.talk('And FedRAMP?', 'ana', 3); assert.equal(posts(), 2);
+});
+
+test('practice run 5: a stage that the order itself has set is not written again', async () => {
+  const calls = [], m = stage => marketServices({ pauseMs: 1, client: { call: async (name, a) => { calls.push(name); return name === 'crm_get_lead' ? { lead: { stage } } : { ok: true }; } } }).market;
+  await m('pilot_ordered').stage({ lead: 'l1', stage: 'pilot_ordered', reason: 'Ordered.', key: 'k' }); assert.deepEqual(calls.splice(0), ['crm_get_lead']);
+  await m('call_booked').stage({ lead: 'l1', stage: 'pilot_ordered', reason: 'Ordered.', key: 'k' }); assert.deepEqual(calls.splice(0), ['crm_get_lead', 'crm_upsert_lead']);
+  await m('new').stage({ lead: 'l1', stage: 'contacted', reason: 'Written.', key: 'k' }); assert.deepEqual(calls, ['crm_upsert_lead']);
+});
