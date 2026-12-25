@@ -46,6 +46,8 @@ export function createOperator({ store, registry, services, model, check = null,
   /** A record for the market's CRM, kept as a task of its own so an outage or a crash only delays it. */
   const record = (call, args, prospect, id) => addTask({ id: `record:${id}`, agent: 'account', kind: 'record', prospect, input: { trigger: 'record', call, args } });
   const CRM = { contacted: 'contacted', replied: 'qualified', quoted: 'proposal_sent', 'call booked': 'call_booked', pilot: 'pilot_ordered', closed: 'declined', 'not fit': 'declined', 'left alone': 'opted_out', 'handed over': 'handed_to_owner' };
+  /** Everything this person wrote to us or answered when asked. */
+  const theirWords = prospect => [...store.all("SELECT text FROM messages WHERE prospect=? AND direction='in' AND kind!='auto'", prospect).map(m => m.text), memory.now('prospect', prospect, 'when_asked')?.value ?? ''].join('\n');
   /** Take a sign from one person into their account's stage in the CRM. The rules are in stages.mjs. */
   function crmStage(prospect, stage, reason, source, blocks = null) {
     const m = market(), p = m?.all[prospect], to = CRM[stage]; if (!p?.lead || !to) return;
@@ -57,7 +59,7 @@ export function createOperator({ store, registry, services, model, check = null,
     const why = String(reason || '').trim() || (to === 'contacted' ? `First note sent to ${p.name}, ${p.title}.` : `${p.name}: ${stage}${wrote ? `. They wrote: "${wrote.slice(0, 200)}"` : ''}`);
     const next = person(each[prospect], { stage: to, reason: why, hard: to === 'handed_to_owner' && (blocks ?? cannotMeet(why, registry.products().flatMap(x => x.limits ?? []))), n }); if (next === each[prospect]) return;
     each[prospect] = next; const at = account(each, m.first?.[p.lead], Object.fromEntries(Object.values(m.all).map(x => [x.id, x.name])));
-    if (news(now, at)) return writeStage(p.lead, { ...at, n, each }, prospect);
+    if (news(now, at, theirWords(prospect))) return writeStage(p.lead, { ...at, n, each }, prospect);
     store.kv(`crm:${p.lead}`, { ...now, ...at, each });
     // The CRM is not written again for it, but the owner who has this account in hand should know that they said no.
     if (to === 'declined' && now?.stage === 'handed_to_owner') tell(`${p.name} (${p.company}), whom you have for a decision, said no since: ${why.slice(0, 300)}`);
@@ -307,8 +309,8 @@ export function createOperator({ store, registry, services, model, check = null,
       if (call && CALL_WISH.test(a.reason)) return void tell(`${market().all[t.prospect].name} (${market().all[t.prospect].company}), call booked at ${call.slot}: ${a.reason}`);
       // The owner has this account for the same requirement already. Telling them twice would be a second hand-over.
       const terms = r => new Set((String(r ?? '').toLowerCase().match(/[a-z0-9][a-z0-9.]{2,}/g) ?? []).filter(w => limits.has(w))), limits = new Set((registry.products().flatMap(p => p.limits ?? []).join(' ').toLowerCase().match(/[a-z0-9][a-z0-9.]{2,}/g) ?? []).filter(w => !COMMON.has(w)));
-      const was = lead && store.kv(`crm:${lead}`)?.each?.[t.prospect], old = terms(was?.reason), now = terms(a.reason);
-      if (was?.stage === 'handed_to_owner' && now.size && [...now].every(w => old.has(w))) return { found: 'already with the owner for this' };
+      const was = lead && store.kv(`crm:${lead}`)?.each?.[t.prospect], old = terms(was?.reason), now = terms(a.reason), said = terms(theirWords(t.prospect));
+      if (was?.stage === 'handed_to_owner' && now.size && [...now].every(w => old.has(w) || !said.has(w))) return { found: 'already with the owner for this' };
       perform.set_stage({ stage: 'handed over', reason: a.reason }, t); tell(`Hand-over of ${market()?.all[t.prospect]?.name ?? t.prospect} (${market()?.all[t.prospect]?.company ?? 'no account'}): ${a.reason}`);
     },
     submit_order: (a, t, key) => services.delivery.submitOrder({ order_id: `${a.pilot}-${a.change}`, spec: a.spec, key }),

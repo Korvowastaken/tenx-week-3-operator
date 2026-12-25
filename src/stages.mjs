@@ -48,5 +48,5 @@ export function account(each, decides, names = {}) {
 
 const needs = t => new Set((String(t).match(new RegExp(`${NEEDS.source}|\\bhsm\\b`, 'gi')) ?? []).map(w => w.toLowerCase().replace(/[^a-z0-9]/g, '')));
 /** Whether the CRM has to hear of it. The market counts the same stage written twice as done twice, so only another stage is news,
- *  or a hand-over that names a requirement the owner has not heard of. The rest of what happened is told to the owner in words. */
-export const news = (was, now) => was?.stage !== now.stage || (now.stage === 'handed_to_owner' && !!was.reason && [...needs(now.reason)].some(w => !needs(was.reason).has(w)));
+ *  or a hand-over that names a requirement the owner has not heard of. It has to be in the customer's own words (said), because an agent may also write what we do have. The rest of what happened is told to the owner in words. */
+export const news = (was, now, said = null) => was?.stage !== now.stage || (now.stage === 'handed_to_owner' && !!was.reason && [...needs(now.reason)].some(w => !needs(was.reason).has(w) && (said == null || needs(said).has(w))));
