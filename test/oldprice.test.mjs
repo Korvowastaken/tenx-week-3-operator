@@ -25,6 +25,13 @@ test('no false alarm: another question, a no, a price they know has changed, or 
   assert.equal(old('456 works', v2('EUR 456 per change')), null, 'a discount given at the price in force');
 });
 
+test('asking us to send the quote is no wish for an earlier price, and neither is a price nobody ever gave them', () => {
+  const was = { pilot: [1700] }, by = (text, ...ours) => takesOldPrice({ text, ours, product, was, ordering: true })?.old ?? null, note = v1('We test every change.'), told = v1('The pilot is EUR 1700.');
+  for (const t of ["We are ready to order the pilot. Email us the quote so that we can begin!", 'Can you send the quote and get us going?', 'Please email us your quote, we want to start in week 2.', 'The quote is fine, go ahead.']) assert.equal(by(t, note), null, t);
+  for (const t of ['The quote is fine, go ahead.', 'We accept your quote, please order.', 'Go ahead at the price you quoted.']) assert.deepEqual(by(t, told), [1700], t);
+  assert.deepEqual(by('EUR 1700 works, go ahead.', note), [1700], 'a number they name still counts');
+});
+
 test('the owner is asked once, the agent is warned, and nothing is ordered on it', async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'reg-')); fs.cpSync(path.join(import.meta.dirname, '..', 'registry'), dir, { recursive: true });
   const store = openStore(':memory:'), told = [], sent = [], asked = []; let reply = 'It is EUR 480 per accepted change.';

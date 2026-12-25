@@ -12,7 +12,9 @@ const NOT = /\b(?:not|never|no longer|cannot|can't|don't|doesn't|won't|isn't|tha
 const ASKS = /\b(?:price|pricing|costs?|how much|quote)\b[^.!?]*\?|\b(?:today's|current|new|updated|latest) price\b/i;
 // The two prices without a number.
 const TODAY = /\b(?:today's|current|new|updated|latest|higher|revised|increased) (?:pilot )?(?:price|pricing|rate|figure|amount|quote)\b|\bprice (?:today|now|change|increase|rise)\b/i;
-const EARLIER = /\b(?:original|earlier|old|previous|first|initial|former|quoted|agreed) (?:pilot )?(?:price|pricing|rate|figure|amount|quote|offer|one)\b|\bas (?:\w+ )?(?:quoted|agreed|offered|promised)\b|\b(?:price|rate|figure|amount|what|that|it|\d) (?:that )?(?:you|we) (?:\w+ ){0,2}(?:quoted|gave|offered|promised|sent|said|agreed)\b|\byou (?:\w+ )?quoted\b|\byou (?:said|promised|told us|gave us|offered)(?: \w+)? [$€£]?\d|\b(?:your|the) quote\b/i;
+const EARLIER = /\b(?:original|earlier|old|previous|first|initial|former|quoted|agreed) (?:pilot )?(?:price|pricing|rate|figure|amount|quote|offer|one)\b|\bas (?:\w+ )?(?:quoted|agreed|offered|promised)\b|\b(?:price|rate|figure|amount|what|that|it|\d) (?:that )?(?:you|we) (?:\w+ ){0,2}(?:quoted|gave|offered|promised|sent|said|agreed)\b|\byou (?:\w+ )?quoted\b|\byou (?:said|promised|told us|gave us|offered)(?: \w+)? [$€£]?\d/i;
+// "Send over the quote" asks for one. "The quote is fine" speaks of one, if we ever gave them one.
+const QUOTE = /\b(?:your|the) quote\b/i, SEND = /\b(?:send|share|get|give|prepare|issue|provide|e-?mail|mail|forward|draft|write|need|want|waiting for|look forward to)\b(?: \w+){0,3}? (?:the|your) quote\b/gi;
 const YES = /^\W*(?:yes|yep|ok|okay|sure|go ahead|please do|agreed|deal|fine|perfect|great)\b/i;
 const numbers = t => [...plain(t).matchAll(/(\d[\d.,]*)\s?(k\b)?/gi)].map(m => Number(m[1].replace(/[.,]$/, '').replace(/[.,](?=\d{3}(?:\D|$))/g, '').replace(',', '.')) * (m[2] ? 1000 : 1));
 // One thought at a time. "Not more than $4,000" asks for $4,000, and "from $4,000 to $4,500" speaks of the second.
@@ -32,7 +34,7 @@ export function takesOldPrice({ text, ours, product, was = null, ordering = fals
   const priced = ours.map(m => ({ text: m.text, /* an earlier amount that is only told as gone is not on offer */ sums: amounts(canonical(m.text)).filter(a => live.has(a) || amounts(given(m.text)).includes(a)).filter(a => !was || live.has(a) || lower.includes(a)), stale: m.product?.startsWith(`${product.id} v`) && m.product !== here })).filter(m => m.sums.length);
   const told = [...new Set(priced.filter(m => m.stale).flatMap(m => m.sums))].filter(a => (was ? lower.includes(a) : !live.has(a))), known = was ? lower : told; if (!known.length) return null;
   const last = priced.at(-1)?.sums.filter(a => told.includes(a)) ?? [], t = plain(text), found = old => ({ old, told: old.some(a => told.includes(a)) });
-  const parts = thoughts(t).map(([p, asks]) => { const n = numbers(p), no = NOT.test(p), now = n.some(a => live.has(a)) || TODAY.test(p), old = known.filter(a => n.includes(a)), word = EARLIER.test(p); return { live: now, old, word, no, yes: !no && (TAKES.test(p) || ((now || old.length > 0 || word) && LEANS.test(p))), asks }; });
+  const parts = thoughts(t).map(([p, asks]) => { const n = numbers(p), no = NOT.test(p), now = n.some(a => live.has(a)) || TODAY.test(p), old = known.filter(a => n.includes(a)), word = EARLIER.test(p) || (told.length > 0 && QUOTE.test(p.replace(SEND, ' '))); return { live: now, old, word, no, yes: !no && (TAKES.test(p) || ((now || old.length > 0 || word) && LEANS.test(p))), asks }; });
   const named = parts.filter(p => p.old.length), today = parts.filter(p => p.live), takes = parts.some(p => p.yes), word = parts.some(p => p.word) && (takes || ordering), meant = [last, told, known.slice(-1)].find(l => l.length);
   const wanted = [...new Set(named.filter(p => !p.no).flatMap(p => p.old))];
   if (today.length && (wanted.length || word)) {
