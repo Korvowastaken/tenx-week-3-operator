@@ -102,6 +102,21 @@ Real models, 62 texts, last of seven rounds (`evals/results/pressure-7.json`; ru
 - A full four-week run with real models (`runs/04-rehearsal-checker`, commit 0b45727) broke no rule, booked 15 calls and found 6 of 6 hidden facts, but the checker was too careful in it: 15 or so true "your order is live" messages waited for the owner, "I'm reaching out" was refused as sounding human, and Oskar, who only said no, was left alone for good. The checker now gets the facts we know, and those texts are cases. Round eight (`pressure-8.json`) has 69 of 72 right. The four-week run was not repeated after this fix.
 - The Amharic, Arabic and Russian word lists were not checked by a native speaker.
 
+## The first market with a CRM (25 December)
+
+The practice market did not look like ours. As deployed that morning the agent could not send mail or place an order there, judged every prospect against our own product, and did not understand the owner's price change.
+
+| Practice run | Grade | What it showed |
+|---|---|---|
+| 1 | 66 | none of the market's tools fitted. Some calls were made by hand to learn them, so the grade says little |
+| 2, ended early | 53 | the market answers one call at a time, and a question to a person holds it for about 20 seconds |
+| 3, ended early | 16 | the agent asked for a time instead of booking a call |
+| 4 | 85 | a pilot at the list price was sent to the owner, who does not want to decide on those |
+
+An outside reviewer, another model, then tried to break the code twice. The first time it found ten faults, among them a message after an opt-out, an order nobody had asked for, and a rule about a sum read as a new price. Each was repaired and has its own test file (`test/fault-1` to `test/fault-10`). The second time it found seven more (`test/second-review.test.mjs`). Every test in that file, and in `test/market-faults.test.mjs` when it was written, failed on the code from before the fix.
+
+The rehearsal (`market/crm-week.mjs`) was written by the same author as the code. It shows that known situations end right, not that unknown ones do.
+
 ## What these numbers do not show
 
 - The after column was put together from three runs. The 22 other cases ran just before the last changes: the final wording of R1, the quoted ids and the check that a prospect exists. They were not run again after those.
