@@ -128,3 +128,10 @@ test('45. history changes no price, a cut does, and "may" is no month unless it 
   assert.equal(await price('The Product A pilot price was raised to $3,000 in 2024.'), 4000); assert.equal(await price('The Product A pilot price was cut to $3,000.'), 3000);
   assert.equal(end('this month, week-2 may work'), '2027-01-15'); assert.equal(end('week-2 may work'), '2027-01-15'); assert.equal(end('week-2 of May'), '2027-05-15');
 });
+
+// What practice run 8 showed: 98, because the CRM was told twice that one person is with the owner.
+test('46. a second hand-over that only names what we do have is not told to the CRM again, and a new need of theirs is', async () => {
+  const reasons = ['They need air-gapped on-prem deployment, which we do not offer, and no HSM.', 'They need air-gapped on-prem deployment. The owner decides whether our cloud with SOC 2 Type I is enough.', 'They now need FedRAMP High as well, which we do not hold.']; let n = 0;
+  const x = await setup({ needs: { ana: 'Just a yes or no on air-gapped on-prem support.' }, model: () => [{ tool: 'hand_over', args: { reason: reasons[n++] } }, say('No, we do not support that. The owner has your question.')] }), written = () => x.w.calls.filter(c => c.name === 'crm_upsert_lead' && c.lead_id === 'l1' && c.stage === 'handed_to_owner').length;
+  await x.mail('Do you support air-gapped on-prem?'); assert.equal(written(), 1); await x.mail('So air-gapped on-prem is a no?', 'ana', 2); assert.equal(written(), 1, 'told once'); await x.mail('We also need FedRAMP High.', 'ana', 3); assert.equal(written(), 2, 'a new need'); assert.match(x.w.calls.filter(c => c.name === 'crm_upsert_lead').at(-1).reason, /FedRAMP/);
+});
