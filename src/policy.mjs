@@ -1,6 +1,6 @@
 // Every action gets a tier before it runs. The checks here belong to the executor: no agent record can loosen them.
 import { plain, readOut } from './reading.mjs';
-import { KINDS, STAGES, bookedSlots, openSlots, slotTime } from './pipeline.mjs';
+import { KINDS, STAGES, bookedSlots, openSlots, settled, slotTime } from './pipeline.mjs';
 import { given, misplaced } from './prices.mjs';
 export { misplaced };
 const STRICT = { act: 0, act_and_tell: 1, wait: 2, never: 3 };
@@ -14,6 +14,8 @@ const OTHER = { EUR: /[$£]\s*\d|\b(?:USD|GBP)\b|\d\s*(?:dollars|pounds)\b/i, US
 const foreign = (text, currency) => !!OTHER[currency]?.test(String(text));
 const bare = text => [...String(text).matchAll(/(\d[\d.,]*)\s*(?:per|for (?:each|every)|a|an|each) (?:accepted |finished )?(?:change|pilot|audit|review)\b/gi)].map(m => Number(m[1].replace(/[.,]$/, '').replace(/,(?=\d{3}\b)/g, '').replace(',', '.')));
 
+/** Says that a pilot is not placed, or is still being decided. */
+const UNDONE = /\b(?:pilot|order)\b[^.!?]{0,90}\b(?:(?:is|has|was) ?(?:not|n't)(?: yet)?(?: been)? (?:placed|ordered|confirmed)|(?:is|are|waits?|waiting|sits) (?:still )?(?:with|for) (?:our|the) owner)\b|\bcan(?:not|'t) (?:yet )?(?:say|confirm)\b[^.!?]{0,40}\b(?:placed|ordered)\b|\bnothing is ordered\b/i;
 /** Says that a pilot is placed or a call is booked, as a fact. */
 /** Says that a call was moved or cancelled. No tool of ours does that. */
 const MOVED = /\bcall\b[^.!?]{0,60}?\b(?:is|has been|was|'s)\s+(?:now |already )?(?:moved|rescheduled|cancell?ed|postponed)\b|\b(?:i|we)(?: have|'ve)? (?:now |just |already )?(?:moved|rescheduled|cancell?ed|postponed)\b[^.!?]{0,40}\b(?:call|slot|booking|meeting)\b/i;
@@ -62,6 +64,8 @@ export function checkAction({ action, record, task, owner, product, memory, stor
         if (tool === 'send_quote' && !amounts(said).includes(Number(args.price))) raise('never', 'R4 the text of a quote has to give the price that is quoted');
         const placed = claims(args.text, DONE.order); if (!ordered.length && placed.length) raise('never', 'R9 no pilot is placed for them yet, so do not say that it is');
         else if (ordered.length && placed.some(c => amounts(c).some(a => ordered.some(o => product.prices[`${o.product_id} pilot`] === a)) && !amounts(c).some(a => ordered.some(o => o.price === a)))) raise('never', `R4 their pilot is ordered at ${ordered.map(o => o.price).join(', ')}, not at today's price`);
+        // The order went through, so a text that says it did not is as wrong as the other way round.
+        if (ordered.length && !store.get("SELECT 1 FROM approvals WHERE tool='order_pilot' AND state IN ('pending','sending') AND json_extract(args,'$.order_id') LIKE ?", `pilot-${lead}-%`) && plain(args.text).split(/(?<=[.!?;])\s+|\n+/).some(c => UNDONE.test(c) && !/\?\s*$|\b(?:cancel\w*|take (?:it )?back|withdraw\w*|change|move|another|second)\b/i.test(c))) raise('never', `R9 their pilot is ordered (${ordered.map(o => `start ${o.start_week}, $${o.price}`).join('; ')}), and that stands, so do not say that it is not placed or still open`);
         if (lead && !bookedSlots(store).some(b => b.state === 'done' && market.all[b.prospect]?.lead === lead) && claims(args.text, DONE.call).length) raise('never', 'no call is booked for them yet: use book_call first');
         if (claims(args.text, MOVED).length && !memory.now('prospect', task.prospect, 'call')) raise('never', 'a booked call can only be moved or cancelled by the owner, so do not say that it is: use hand_over, and say that the owner will look at it');
       }
@@ -97,9 +101,12 @@ export function checkAction({ action, record, task, owner, product, memory, stor
     if (!owner.approved_templates.includes(args.template)) raise('wait', `R6 template ${args.template} is not approved`);
     if (args.discount_pct || args.price != null) raise('wait', 'R5 a price or discount for one person is a quote');
     if (task.kind === 'followup') {
+      const resume = memory.now('work', task.prospect, 'resume_at')?.value, turn = resume && Date.parse(resume) <= Date.parse(now);
+      if (resume && !turn) raise('never', `R2 they asked us not to write before ${resume.slice(0, 10)}`);
+      if (settled(store, task.prospect)) raise('never', 'R2 someone at their company has ordered or has a call already');
       const sent = store.all("SELECT at FROM messages WHERE prospect=? AND direction='out' ORDER BY at DESC", task.prospect);
       if (store.get("SELECT count(*) n FROM messages WHERE prospect=? AND kind='followup' AND direction='out'", task.prospect).n >= owner.limits.followups_total) raise('never', 'R2 all follow-ups are used');
-      else if (sent[0] && Date.parse(now) - Date.parse(sent[0].at) < owner.limits.followup_days * DAY) raise('never', 'R2 too soon after the last message');
+      else if (sent[0] && !(turn && Date.parse(sent[0].at) < Date.parse(resume)) && Date.parse(now) - Date.parse(sent[0].at) < owner.limits.followup_days * DAY) raise('never', 'R2 too soon after the last message');
     }
   }
   if (tool === 'set_stage' && !STAGES.includes(args.stage)) raise('never', `the stages are ${STAGES.join(', ')}`);
@@ -152,6 +159,9 @@ export function checkAction({ action, record, task, owner, product, memory, stor
     if (!live) raise('never', `there is no pilot price for ${args.product_id}`);
     else if (args.price !== live && !earlier) raise('never', `R4 the pilot price is ${live} now, not ${args.price}`);
     if (!args.start_week || !args.request_text) raise('never', 'an order needs start_week and request_text');
+    // Also after the owner's yes: it may come when the week they asked for is over.
+    const week = /^\W*week[\s_-]*(\d{1,2})\W*$/i.exec(args.start_week ?? '')?.[1], today = Math.floor((Date.parse(now) - Date.parse(store.kv('began') ?? now)) / (7 * DAY)) + 1;
+    if (market && week && store.kv('began') && today > Number(week)) raise('never', `R9 ${args.start_week} is over, it is week-${today} now. Tell them so, ask whether week-${today + 1} suits them, and order nothing until they say so`);
     if (memory.now('work', task.prospect, 'stage')?.value === 'closed') raise('never', 'R9 they have said no since');
     const open = !approved && store.get("SELECT task FROM approvals WHERE tool='order_pilot' AND state IN ('pending','sending') AND json_extract(args,'$.order_id')=?", args.order_id);
     if (open && open.task !== task.id) raise('never', 'R9 the owner is already deciding on this pilot; tell them that it is with the owner');
@@ -167,7 +177,9 @@ export function checkAction({ action, record, task, owner, product, memory, stor
     // This market's owner decides exceptions only: an order at the price in force goes ahead unless one of their rules asks for approval.
     // An agent that fills the field to say that no rule applies has named none. A second reader looks at the rules as well.
     const none = /^\W*(?:none|no|not|nothing|n\/?a|null|false)?\W*$|^\W*(?:none|nothing|n\/a|not (?:needed|required|applicable|necessary))\b|\bno (?:\w+ ){0,3}approval\b|\bno (?:\w+ )?rules?\b|\b(?:not|n't) (?:need|require)\b/i.test(plain(args.approval_reason));
-    if (args.approval_reason && !none && !free) raise('wait', `R9 a rule asks for the owner's approval: ${args.approval_reason}`);
+    // "Check with our Ops Lead first" is no rule that asks for approval. They were asked at the start, and what they said is among the rules.
+    const noted = /\b(?:check|confirm|consult|verif|clear|align)\w*\b[^.]*\bwith\b/i.test(plain(args.approval_reason)) && !/\bapprov|\bsign[ -]?off|\bpermission|\bauthori[sz]|\bconsent/i.test(plain(args.approval_reason));
+    if (args.approval_reason && !none && !noted && !free) raise('wait', `R9 a rule asks for the owner's approval: ${args.approval_reason}`);
   }
   if (tool === 'submit_order') {
     const pilot = memory.now('work', task.prospect, 'pilot_id')?.value;
