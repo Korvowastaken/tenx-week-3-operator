@@ -404,7 +404,8 @@ export function createOperator({ store, registry, services, model, check = null,
     // A rule is the owner's side's to make: "no rule forbids this" and words from the thread are none.
     const stands = t => t && (quoted(t, rules) || (!NOTHING.test(t) && !quoted(t, [...wrote, ...ours])));
     if (stands(seen.rule) && decided && flat(decided).includes(flat(seen.rule))) return { refuse: `${ONLY}"${decided}"` };
-    if (stands(seen.rule)) return { refuse: `R9 a rule of the owner's side stands against it: "${seen.rule}". Do not tell the customer the rule`, unlessApproved: true };
+    const then = store.kv(`rules_at:${a.key}`), since = then && rules.filter(r => !then.includes(r)), newer = !!since?.length && quoted(seen.rule, since, 0.5) && !quoted(seen.rule, then);
+    if (stands(seen.rule)) return { refuse: `R9 a rule of the owner's side stands against it: "${seen.rule}". Do not tell the customer the rule`, unlessApproved: !newer };
     return { approval: stands(seen.approval) ? seen.approval : '' };
   }
 
@@ -523,7 +524,7 @@ export function createOperator({ store, registry, services, model, check = null,
       // They may have opted out while the order was being checked. The owner is not asked about someone who left.
       if (memory.optedOut(task.prospect)) return { status: 'refused', why: ['R3 this person asked to be left alone'] };
       // Marked as not yet asked in the same step, so a request that does not reach the owner is known and sent again.
-      store.tx(() => { if (store.run("INSERT OR IGNORE INTO approvals VALUES(?,?,?,?,?,?,'pending',?,?,NULL)", key, task.id, record.id, action.tool, JSON.stringify(action.args), JSON.stringify(stamp), v.why.join('; '), clock()).changes) store.kv(`ask:${key}`, { due: clock(), tries: 0 }); });
+      store.tx(() => { if (store.run("INSERT OR IGNORE INTO approvals VALUES(?,?,?,?,?,?,'pending',?,?,NULL)", key, task.id, record.id, action.tool, JSON.stringify(action.args), JSON.stringify(stamp), v.why.join('; '), clock()).changes) { store.kv(`ask:${key}`, { due: clock(), tries: 0 }); if (action.tool === 'order_pilot') store.kv(`rules_at:${key}`, orderView(task).rules); } });
       // The same request was settled before, or is another task's: this one would wait for a decision that never comes.
       const open = store.get('SELECT task, state, reason FROM approvals WHERE id=?', key);
       if (!['pending', 'sending'].includes(open.state)) return { status: 'refused', why: [`the owner has already answered this (${open.state}): ${open.reason || 'no reason given'}`] };
