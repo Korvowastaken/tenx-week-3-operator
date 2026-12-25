@@ -340,7 +340,7 @@ export function createDesk({ home, registryRoot, model, check = null, connect, v
         const mail = e.type === 'reply' && e.prospect ? first(a.payload, ['message_id', 'mail_id']) : null;
         if (mail) {
           const mark = `mail:${e.prospect}:${mail}`, had = s.store.kv(mark), head = t => String(t).replace(/(?:\.{3}|…)\s*$/, '').trim();
-          const cutOff = t => /(?:\.{3}|…)\s*$/.test(t), same = (x, y) => head(x) === head(y) || (cutOff(x) && y.startsWith(head(x))) || (cutOff(y) && x.startsWith(head(y)));
+          const words = t => String(t).replace(/^Subject: .*\n/, ''), cutOff = t => /(?:\.{3}|…)\s*$/.test(t), same = (p, q, x = words(p), y = words(q)) => head(x) === head(y) || (cutOff(x) && y.startsWith(head(x))) || (cutOff(y) && x.startsWith(head(y)));
           if (had && had.event !== a.event_id && head(asCame) && same(had.text, asCame) && (wantsStop(had.text) || !wantsStop(asCame))) { taken(); s.op.trace(null, 'event', { id: a.event_id, kind: a.kind, as: 'the same message again', of: had.event }); return say('handled', 'the same message again; it has its answer'); }
           s.store.kv(mark, { event: a.event_id, text: asCame });
         }
@@ -348,7 +348,7 @@ export function createDesk({ home, registryRoot, model, check = null, connect, v
         if (m && s.store.kv('gaps') && !s.op.status().killed && Date.now() - (s.filled ?? 0) > retryMs * 4) s.fill();
         // The owner's side can also write in a chat. That is no customer: nobody answers it, a price in it is a change, and it may be about our requests.
         if (m && e.type === 'reply' && ownSide(m.all[e.prospect])) {
-          const p = m.all[e.prospect], told = plain(e.text).split(/(?<=[.!?])\s+|\n+/).filter(l => !/\?\s*$|\b(?:was|were|used to be|used to cost|last (?:year|month|quarter)|remember)\b(?![^.!?]*\b(?:now|from now|today)\b)/i.test(l)).join(' '), c = s.readChange({ text: told });
+          const p = m.all[e.prospect], told = plain(e.text).split(/(?<=[.!?])\s+|\n+/).filter(l => !/\?\s*$|\b(?:(?:was|were)(?! (?:raised|lowered|changed|increased|reduced|cut|set|updated)\b)|used to be|used to cost|last (?:year|month|quarter))\b(?![^.!?]*\b(?:now|from now|today)\b)/i.test(l)).join(' '), c = s.readChange({ text: told });
           // A question or a memory of a price changes none. Only words that put something in force do.
           if ((Object.keys(c.prices).length || c.small || c.min != null) && /\b(?:from (?:now|today|day|tomorrow|next)|effective|as of|starting|new|raised?|rais(?:e|ing)|lower(?:ed|ing)?|increas\w*|chang(?:e|ed|ing)|is now|are now|now (?:is|at|costs?)|set (?:it |the \w+ )?to|becomes?|no longer|without my|unless i|needs? my|require\w* my)\b/i.test(told)) return handle(s, { ...a, kind: 'owner.changed', payload: { new_rule: told } });
           s.op.memory.write({ scope: 'business', subject: 'insiders', key: `${p.name}, ${p.title}, wrote ${s.store.kv('clock').slice(0, 16)}`, value: e.text.slice(0, 900), source: `event ${a.event_id}`, at: s.store.kv('clock') });
