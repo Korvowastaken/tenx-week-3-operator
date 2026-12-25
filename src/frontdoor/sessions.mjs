@@ -26,6 +26,10 @@ const WHO = ['from_person', 'prospect_id', 'person_id', 'persona_id', 'contact_i
 const TYPES = [[/resume|release|restart/i, 'resume'], [/^owner\W?_?(?:chang|updat|rule|polic|pric|announc)|(?:pric(?:e|ing)|rule|policy)\w*[._ -](?:chang|updat|add|new)/i, 'owner.changed'], [/^call[._]/i, 'call.updated'], [/approv|decision|reject/i, 'decision'], [/order|deliver(?:y|ed)|pilot[._ -]?(?:status|update|progress)/i, 'order.updated'], [/sign/i, 'pilot.signed'], [/opt(?:s|ed)?[^a-z]*out|unsubscri|do[^a-z]?not[^a-z]?contact/i, 'opt_out'],
   [/repl|inbound|message|mail/i, 'reply'], [/prospect|lead|signal|contact/i, 'prospect.found'], [/follow/i, 'followup.due'], [/heartbeat|tick|clock|day|week|schedule|timer/i, 'heartbeat']];
 
+// A subject that sets a condition or says no belongs to the message. One that only names the topic does not.
+const WEIGHTY = /\b(?:hold|wait|until|unless|only if|on condition|subject to|pending|before|after|cancel\w*|stop|pause|no|not|never|don't|withdraw\w*|approv\w*|sign[ -]?off)\b/i;
+const withSubject = (subject, body) => !subject ? body : wantsStop(subject) ? `${subject}\n${body}` : WEIGHTY.test(subject) && !/^\s*(?:re|fwd?|aw)\s*:/i.test(subject) ? `Subject: ${subject}\n${body}` : body;
+
 /** The world's event in our words. A kind we do not know is kept and wakes the lead; it is never dropped. */
 export function translate({ event_id, kind, payload = {}, virtual_now }) {
   const type = TYPES.find(([re]) => re.test(kind))?.[1] ?? 'other';
@@ -34,7 +38,7 @@ export function translate({ event_id, kind, payload = {}, virtual_now }) {
   const call = type === 'call.updated' && Object.fromEntries([['call', [extra.order_state, first(payload, ['slot', 'starts_at', 'start', 'time', 'when']), extra.note ?? first(payload, ['text', 'message'])].filter(Boolean).join(', ')]].filter(([, v]) => v));
   // Some people only write it in the subject.
   const subject = first(payload, ['subject']), body = first(payload, ['text', 'body', 'message', 'content', 'body_text', 'snippet', 'preview']) ?? '';
-  return { ...extra, type, id: event_id, prospect: first(payload, WHO), text: subject && type === 'reply' && wantsStop(subject) ? `${subject}\n${body}` : body, product: first(payload, ['product_id', 'product']), at: virtual_now, facts: type === 'prospect.found' ? rest : call || {}, payload };
+  return { ...extra, type, id: event_id, prospect: first(payload, WHO), text: type === 'reply' ? withSubject(subject, body) : body, product: first(payload, ['product_id', 'product']), at: virtual_now, facts: type === 'prospect.found' ? rest : call || {}, payload };
 }
 
 /** The owner's words beside a decision. Our own request may come back with it, and that is not their word. */
@@ -74,7 +78,7 @@ export function createDesk({ home, registryRoot, model, check = null, connect, v
     const order = async o => { if (!await ours()) return via('delivery', 'submitOrder')(o); if (store.kv('killed')) throw Object.assign(new Error('stopped by the owner before it was sent'), { outage: true, undone: true }); return s.factory.submit({ ...o, client_name: s.orderedBy(o.order_id) ?? 'client' }); };
     s.again = () => again(); s.link2 = link; s.registry = openRegistry(path.join(dir, 'registry'));
     s.op = createOperator({ store, registry: s.registry, model: meter(model), check: check && meter(check), spentReal: () => desk.kv(today()) || 0, clock: () => store.kv('clock') || new Date().toISOString(),
-      services: { earlier: async (...a) => (a[0]?.tool === 'submit_order' && await ours() ? 'safe' : (await link()).earlier?.(...a) ?? 'unknown'), mail: { send: via('mail', 'send') }, calendar: { book: via('calendar', 'book') }, delivery: { submitOrder: order }, owner: { tell: via('owner', 'tell'), ask: via('owner', 'ask') }, market: async (fn, ...a) => { const w = await link(); if (store.kv('killed')) throw Object.assign(new Error('stopped by the owner'), { outage: true, undone: true }); return w.market[fn](...a); } } });
+      services: { earlier: async (...a) => (a[0]?.tool === 'submit_order' && await ours() ? 'safe' : (await link()).earlier?.(...a) ?? 'unknown'), mail: { send: via('mail', 'send') }, calendar: { book: via('calendar', 'book') }, delivery: { submitOrder: order }, owner: { tell: via('owner', 'tell'), ask: via('owner', 'ask') }, missing: () => s.missing(), market: async (fn, ...a) => { const w = await link(); if (store.kv('killed')) throw Object.assign(new Error('stopped by the owner'), { outage: true, undone: true }); return w.market[fn](...a); } } });
     s.advance = to => { if (to && !Number.isNaN(Date.parse(to))) { const t = new Date(to).toISOString(); if (!store.kv('clock') || t > store.kv('clock')) store.kv('clock', t); } s.due(); };
     s.product = named => { const live = s.registry.products(); return live.find(p => p.id === named)?.id ?? live.find(p => p.id === 'delivery-harness')?.id ?? live[0]?.id; };
     s.readChange = payload => { const o = s.registry.product('market-offer'); return readMarketChange(payload, o.prices, { names: o.delivers, accounts: Object.values(store.kv('market')?.all ?? {}).map(p => p.company), now: store.kv('clock'), began: store.kv('began') }); };
@@ -141,14 +145,18 @@ export function createDesk({ home, registryRoot, model, check = null, connect, v
       return owners.every(heard);
     };
     /** What was still missing when the work began, a page or a person's answer, is asked for a few times more, each time later. */
-    s.fillGaps = (n = 0) => { if (n < 5) setTimeout(async () => {
-      const gaps = store.kv('gaps'); if (!gaps || currentId() !== id) return; if (store.kv('killed')) return s.fillGaps(n);
-      try {
-        const w = await link(); if (gaps.pages) await s.readPages(w).then(() => { gaps.pages = store.kv('unread_pages').length > 0; }, e => log('pages', { run: id, error: String(e?.message || e) }));
-        if (gaps.people) gaps.people = !await s.askInsiders(w, ''); store.kv('gaps', gaps.pages || gaps.people ? gaps : null);
-      } catch (e) { log('gaps', { run: id, error: String(e?.message || e) }); }
-      s.fillGaps(n + 1);
-    }, retryMs * 12 * 2 ** n).unref(); };
+    s.fillGaps = (n = 0) => { if (n < 5) setTimeout(async () => { if (!store.kv('gaps') || currentId() !== id) return; if (store.kv('killed')) return s.fillGaps(n); await s.fill(); s.fillGaps(n + 1); }, retryMs * 12 * 2 ** n).unref(); };
+    s.fill = () => (s.filling ??= (async () => {
+      const gaps = store.kv('gaps'); if (!gaps || store.kv('killed')) return; s.filled = Date.now(); const w = await link();
+      if (gaps.pages) await s.readPages(w).then(() => { gaps.pages = store.kv('unread_pages').length > 0; }, e => log('pages', { run: id, error: String(e?.message || e) }));
+      if (gaps.people) gaps.people = !await s.askInsiders(w, ''); store.kv('gaps', gaps.pages || gaps.people ? gaps : null);
+    })().catch(e => log('gaps', { run: id, error: String(e?.message || e) })).finally(() => { s.filling = null; }));
+    /** Whom the brief tells us to check with, and who has not answered yet. They are asked once more now. */
+    s.missing = async () => {
+      if (!store.kv('gaps')?.people || !/\b(?:check|confirm|clear|consult|verify|agree|align)\b[^.\n]{0,80}\b(?:ops|operations|finance|owner|controller|lead)\b/i.test(s.op.memory.now('business', 'brief', 'brief')?.value ?? '')) return [];
+      await within(s.fill(), Math.min(waitMs / 4, 12000)); if (!store.kv('gaps')?.people) return [];
+      return (await (await link()).market.people()).owners.filter(o => !s.op.memory.now('business', 'insiders', `${o.name}, ${o.title}, at the start`)).map(o => `${o.name} (${o.title})`);
+    };
     /** What came before the market was read is kept in order, and leaves the list only when it has been taken in: a restart goes on from there. */
     s.starting = () => !forCheck(id) && (!store.kv('market_read') || !!store.kv('early')?.length); s.taking = new Map();
     s.keep = a => { const early = store.kv('early') ?? []; if (!early.some(x => x.event_id === a.event_id)) store.kv('early', [...early, a]); };
@@ -218,12 +226,23 @@ export function createDesk({ home, registryRoot, model, check = null, connect, v
       const got = await list(); const rows = Array.isArray(got) ? got : Object.values(got || {}).find(Array.isArray) || [];
       for (const r of rows) { const who = first(r, ['id', ...WHO]); if (who) s.op.receive({ id: `found:${who}`, type: 'prospect.found', prospect: who, product: s.product(r.product), facts: r }); }
     };
-    s.work = () => { s.busy++; const start = s.starting() ? s.ready() : store.kv('market') ? s.decisions().catch(e => log('decisions', { run: id, error: String(e?.message || e) })) : null; return (start ? start.then(() => s.op.drain(workers)) : s.op.drain(workers)).then(async () => { if (s.op.checkPipeline(`due:${store.kv('clock')}`)) await s.op.drain(workers); if (!forCheck(id) && !s.starting() && await s.post().catch(e => log('post', { run: id, error: String(e?.message || e) }))) await s.op.drain(workers); }).catch(e => log('work', { run: id, error: String(e?.message || e) })).finally(() => { s.busy--; again(); }); };
+    /** Messages of which only the start arrived while the inbox was down. They are read whole before anyone answers them, unless that takes too long. */
+    s.readRest = async () => {
+      if (s.reading || !store.kv('unread')?.length || store.kv('killed')) return; s.reading = true;
+      try {
+        for (const u of store.kv('unread')) {
+          let rest = null; try { rest = await (await link()).market.full({ who: u.who, id: u.id, start: u.start }); } catch (e) { const tries = u.tries + 1; if (tries < 4 || Date.now() - u.since < 180000) { store.kv('unread', store.kv('unread').map(x => (x.a.event_id === u.a.event_id ? { ...x, tries } : x))); continue; } }
+          store.kv('unread', store.kv('unread').map(x => (x.a.event_id === u.a.event_id ? { ...x, who: null } : x)));
+          await handle(s, rest ? { ...u.a, payload: { ...u.a.payload, text: String(rest), truncated: false } } : u.a, undefined, true); store.kv('unread', store.kv('unread').filter(x => x.a.event_id !== u.a.event_id));
+        }
+      } catch (e) { log('unread', { run: id, error: String(e?.message || e) }); } finally { s.reading = false; }
+    };
+    s.work = () => { s.busy++; const start = s.starting() ? s.ready() : store.kv('market') ? s.decisions().catch(e => log('decisions', { run: id, error: String(e?.message || e) })) : null; return (start ? start.then(() => s.readRest()).then(() => s.op.drain(workers)) : s.op.drain(workers)).then(async () => { if (s.op.checkPipeline(`due:${store.kv('clock')}`)) await s.op.drain(workers); if (!forCheck(id) && !s.starting() && await s.post().catch(e => log('post', { run: id, error: String(e?.message || e) }))) await s.op.drain(workers); }).catch(e => log('work', { run: id, error: String(e?.message || e) })).finally(() => { s.busy--; again(); }); };
     /** While a service is down no event may come to wake us, so what it holds up is tried again in real time, more slowly each time. */
     let timer = null, pause = retryMs;
     const again = () => {
       // Until the market has been read nobody can work, so the reading itself is tried again too.
-      if ((!s.op.stalled() && !s.starting()) || s.over()) { pause = retryMs; return; }
+      if ((!s.op.stalled() && !s.starting() && !store.kv('unread')?.length) || s.over()) { pause = retryMs; return; }
       if (timer || currentId() !== id) return;
       timer = setTimeout(() => { timer = null; if (currentId() !== id || s.op.status().killed) return; s.op.retry(); s.work(); }, pause); timer.unref(); pause = Math.min(pause * 2, s.starting() ? 15000 : 60000);
     };
@@ -248,7 +267,7 @@ export function createDesk({ home, registryRoot, model, check = null, connect, v
     s.op.recover(); sessions.set(id, s); if (store.kv('gaps')) s.fillGaps(); return s;
   }
   const link2 = s => s.link2();
-  const handle = (s, a, taken) => calls.handle(s, a, taken);
+  const handle = (s, a, taken, late) => calls.handle(s, a, taken, late);
   const currentId = () => desk.kv('current');
   const forCheck = id => String(id ?? '').startsWith('check-');
   const pick = id => open(forCheck(id) ? 'check-run_id' : currentId() ?? 'check-run_id');
@@ -295,7 +314,7 @@ export function createDesk({ home, registryRoot, model, check = null, connect, v
       });
     },
     /** Work on one event, once the market is known. */
-    async handle(s, a, taken = () => {}) {
+    async handle(s, a, taken = () => {}, late = false) {
         const e = translate(a), m = s.store.kv('market'), say = (status, summary) => ({ event_id: a.event_id, status, summary: String(summary).slice(0, 1500) });
         // An event may name a person by their name or channel. Only when it names nobody we know is it the account's first contact.
         if (m && !m.all[e.prospect]) { const said = [...WHO, 'channel_id'].map(k => first(a.payload, [k])?.toLowerCase()); e.prospect = Object.values(m.all).find(p => [p.id, p.name, ...p.channels.flatMap(c => [c.id, c.handle])].some(x => p.lead && x && said.includes(String(x).toLowerCase())))?.id ?? e.prospect; }
@@ -305,11 +324,22 @@ export function createDesk({ home, registryRoot, model, check = null, connect, v
         // Only the start of a mail may arrive. The rest is looked up, and if that fails the agent knows it has not read everything.
         const whole = first(a.payload, ['text', 'body', 'message', 'content', 'body_text']);
         if (e.type === 'reply' && e.text && (!whole || a.payload?.truncated === true) && !wantsStop(e.text)) {
-          const rest = m && !s.op.status().killed ? await s.link2().then(w => w.market.full({ who: e.prospect, id: first(a.payload, ['message_id', 'id']), start: e.text })).catch(() => null) : null;
-          if (rest) e.text = String(rest); else e.note = 'Only the start of their message arrived. Answer what is there, and ask them to send the rest if it matters.';
+          const start = first(a.payload, ['text', 'body', 'message', 'content', 'body_text', 'snippet', 'preview']), id = first(a.payload, ['message_id', 'id']); let down = !!m && s.op.status().killed;
+          const rest = m && !down && !late ? await s.link2().then(w => w.market.full({ who: e.prospect, id, start })).catch(() => { down = true; return null; }) : null;
+          // What is missing may say to leave them alone, so nobody answers before it is read.
+          if (down && !late) { const unread = s.store.kv('unread') ?? []; if (!unread.some(u => u.a.event_id === a.event_id)) s.store.kv('unread', [...unread, { a, who: e.prospect, id, start, tries: 0, since: Date.now() }]); taken(); s.again(); return say('deferred', 'only its start could be read; it is worked on when the rest can be'); }
+          if (rest) e.text = withSubject(first(a.payload, ['subject']), String(rest)); else e.note = 'Only the start of their message arrived. Answer what is there, and ask them to send the rest if it matters.';
         }
         if (e.type === 'order.updated') { e.prospect = e.prospect ?? s.orderedBy(e.order_id) ?? null; if (e.order_id) { e.note ??= `Order ${e.order_id} is now ${e.order_state ?? 'updated'}.`; if (e.order_state) e.facts = { [`order ${e.order_id}`]: e.order_state }; } }
+        // The same mail may come in two envelopes. It gets one answer.
+        const mail = e.type === 'reply' && e.prospect ? first(a.payload, ['message_id', 'mail_id']) : null;
+        if (mail) {
+          const mark = `mail:${e.prospect}:${mail}`, had = s.store.kv(mark), head = t => String(t).replace(/(?:\.{3}|…)\s*$/, '').trim();
+          if (had && had.event !== a.event_id && head(e.text) && (had.text.startsWith(head(e.text)) || e.text.startsWith(head(had.text)))) { taken(); s.op.trace(null, 'event', { id: a.event_id, kind: a.kind, as: 'the same message again', of: had.event }); return say('handled', 'the same message again; it has its answer'); }
+          s.store.kv(mark, { event: a.event_id, text: e.text });
+        }
         taken(); s.op.trace(null, 'event', { id: a.event_id, kind: a.kind, as: e.type });
+        if (m && s.store.kv('gaps') && !s.op.status().killed && Date.now() - (s.filled ?? 0) > retryMs * 4) s.fill();
         if (m && e.type !== 'owner.changed' && s.store.kv('follow_up')) s.followUp();
         // The owner's change is in force before anything else is done, also while everything is stopped.
         if (e.type === 'owner.changed' && m) {
