@@ -167,10 +167,10 @@ export function checkAction({ action, record, task, owner, product, memory, stor
     if (!args.start_week || !args.request_text) raise('never', 'an order needs start_week and request_text');
     // Also after the owner's yes: it may come when the week they asked for is over.
 const asked = store.get('SELECT at FROM approvals WHERE id=?', args.key ?? '')?.at;
-    const words = asked ? `${store.get("SELECT text FROM messages WHERE prospect=? AND direction='in' AND kind!='auto' AND at<=? ORDER BY at DESC,rowid DESC", task.prospect, asked)?.text ?? ''}\n${args.request_text ?? ''}` : '';
+    const words = market ? `${store.get("SELECT text FROM messages WHERE prospect=? AND direction='in' AND kind!='auto' AND at<=? ORDER BY at DESC,rowid DESC", task.prospect, asked ?? now)?.text ?? ''}\n${args.request_text ?? ''}` : '';
     // One that was too late is not put to the owner again for the same week, until they have written anew.
     const late = market && !asked && store.all("SELECT args, decided FROM approvals WHERE tool='order_pilot' AND state='void' AND reason LIKE '%is over since they asked%'").find(a => { const o = JSON.parse(a.args); return o.order_id === args.order_id && o.start_week === args.start_week && !store.get("SELECT 1 FROM messages WHERE prospect=? AND direction='in' AND kind!='auto' AND at>?", task.prospect, a.decided); });
-    if (late || (market && asked && Date.parse(now) >= weekEnds(args.start_week, asked, store.kv('began'), words))) raise('never', `R9 ${args.start_week} is over since they asked for it. Tell them so, ask which later week suits them, and order nothing until they say so`);
+    if (late || (market && Date.parse(now) >= weekEnds(args.start_week, asked ?? now, store.kv('began'), words))) raise('never', `R9 ${args.start_week} is over since they asked for it. Tell them so, ask which later week suits them, and order nothing until they say so`);
     if (market && !approved && tooSmall(store, task.prospect)) raise('wait', `R9 a rule asks for the owner's approval: companies under ${tooSmall(store, task.prospect).size} people need it first`);
     if (memory.now('work', task.prospect, 'stage')?.value === 'closed') raise('never', 'R9 they have said no since');
     const open = !approved && store.get("SELECT task FROM approvals WHERE tool='order_pilot' AND state IN ('pending','sending') AND json_extract(args,'$.order_id')=?", args.order_id);
