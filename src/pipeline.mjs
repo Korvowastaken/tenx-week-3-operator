@@ -31,7 +31,8 @@ export const ofLead = (o, lead) => !!lead && (o?.product_id ? o.order_id === `pi
 export const tooSmall = (store, prospect, what = 'order') => { const rule = store.kv('small_size'), p = store.kv('market')?.all[prospect]; return rule?.[what] && p?.lead && p.size != null && p.size < rule.size && !store.all("SELECT args FROM approvals WHERE state='approved' AND tool='order_pilot'").some(a => ofLead(JSON.parse(a.args), p.lead)) ? rule : null; };
 const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
 /** The last moment of a start week. A plain "week-2" is a week of the month in some markets and of the run in others, so the later one counts. */
-export function weekEnds(week, asked, began, words = '') {
+export function weekEnds(week, asked, began, said = '') {
+  const words = String(said).replace(/(?<!\b(?:of|in) )\bmay\b(?! \d)/g, 'can');
   const n = Number(/^\W*week[\s_-]*(\d{1,2})\W*$/i.exec(week ?? '')?.[1]); if (!n || !asked) return NaN;
   const d = new Date(asked), from = m => Date.UTC(d.getUTCFullYear(), m, 1), end = m => Math.min(from(m) + n * 7 * DAY, n >= 4 ? from(m + 1) : Infinity), month = d.getUTCMonth(), run = began ? Date.parse(`${String(began).slice(0, 10)}T00:00:00Z`) + n * 7 * DAY : 0;
   const M = `(?:(next|following) month|(this month)|(${MONTHS.join('|')})[a-z]*)\\b`, W = `\\bweek[\\s_-]*${n}\\b`, named = new RegExp(`${W}[^.!?\\n]{0,15}?\\b${M}`, 'i').exec(words) ?? new RegExp(`\\b${M}[^.!?\\n]{0,25}?${W}`, 'i').exec(words);
