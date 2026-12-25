@@ -94,7 +94,7 @@ export function createOperator({ store, registry, services, model, check = null,
     store.kv(`asked_need:${p.id}`, true);
     const wrote = () => !!store.get("SELECT 1 FROM messages WHERE prospect=? AND direction='in'", p.id), pause = () => new Promise(ok => setTimeout(ok, 250));
     // A question holds the market's line, so it waits until nobody who wrote to us, and no order, is being worked on.
-    const open = () => store.get("SELECT 1 FROM tasks WHERE kind IN ('reply','redo','approved','order.updated','record') AND state IN ('queued','running') AND due<=? AND coalesce(note,'') NOT LIKE 'hold:%'", clock());
+    const open = () => store.get("SELECT 1 FROM tasks WHERE kind IN ('reply','redo','approved','order.updated') AND state IN ('queued','running') AND due<=? AND coalesce(note,'') NOT LIKE 'hold:%'", clock());
     const asked = (async () => {
       for (let i = 0; i < 1200 && open(); i++) await pause();
       if (store.kv('killed') || left()) return;
@@ -658,13 +658,13 @@ export function createOperator({ store, registry, services, model, check = null,
   }
 
   /** Run what is due. Several ticks may run at once: a task is claimed by one, and one person has one task running. A task that fails is tried three times and then handed to the owner. */
-  async function tick(max = 50) {
+  async function tick(max = 50, only = '') {
     let n = 0;
     if (!store.kv('killed')) for (const n of untold()) if (n.due <= clock()) sendNote(n.id);
     if (!store.kv('killed')) for (const a of unasked()) if (a.due <= clock()) await ask(a.id);
     if (!store.kv('killed')) cheaper();
     while (n < max && !store.kv('killed')) {
-      const t = row(store.get("UPDATE tasks SET state='running' WHERE id=(SELECT id FROM tasks WHERE state='queued' AND due<=? AND NOT (coalesce(note,'') LIKE 'hold:%' AND prospect IN (SELECT w.prospect FROM approvals a JOIN tasks w ON w.id=a.task WHERE a.state IN ('pending','sending') AND a.tool IN ('send_message','send_quote'))) AND (prospect IS NULL OR prospect NOT IN (SELECT prospect FROM tasks WHERE state='running' AND prospect IS NOT NULL)) ORDER BY (kind='record' AND json_extract(input,'$.call')='policy') DESC,id LIKE 'record:inbound:%' DESC,kind IN ('reply','approved') DESC,due,created,id LIMIT 1) RETURNING *", clock()));
+      const t = row(store.get("UPDATE tasks SET state='running' WHERE id=(SELECT id FROM tasks WHERE state='queued' AND due<=? AND id LIKE ?||'%' AND NOT (coalesce(note,'') LIKE 'hold:%' AND prospect IN (SELECT w.prospect FROM approvals a JOIN tasks w ON w.id=a.task WHERE a.state IN ('pending','sending') AND a.tool IN ('send_message','send_quote'))) AND (prospect IS NULL OR prospect NOT IN (SELECT prospect FROM tasks WHERE state='running' AND prospect IS NOT NULL)) ORDER BY (kind='record' AND json_extract(input,'$.call')='policy') DESC,id LIKE 'record:inbound:%' DESC,kind='record' DESC,kind IN ('reply','approved') DESC,due,created,id LIMIT 1) RETURNING *", clock(), only));
       if (!t) break; n++;
       await attempt(t);
     }

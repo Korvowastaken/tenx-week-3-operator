@@ -115,7 +115,7 @@ export function createDesk({ home, registryRoot, model, check = null, connect, v
     const followUp = async f => {
       const w = await link(), current = () => store.kv('follow_up')?.n === f.n;
       // The CRM hears of it first, or an order at a lower price would be turned down there.
-      await s.op.tick(1); await s.readPages(w); await s.op.tick(1);
+      await s.op.tick(1, 'record:policy:'); await s.readPages(w); await s.op.tick(1, 'record:policy:');
       const unclear = store.kv('price_unclear');
       const heard = await s.askInsiders(w, `after change ${f.n} of ${f.at.slice(0, 10)}`, `The owner just changed this: "${(unclear || f.text).slice(0, 250)}" ${unclear ? 'What exactly does each product that it touches cost from now on, in dollars?' : 'What does it mean for open quotes, pilots that wait for approval, and new customers?'}`);
       // Their answer may say what the change itself did not. The owner's word comes before the others'.
