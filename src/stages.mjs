@@ -46,5 +46,7 @@ export function account(each, decides, names = {}) {
   return { stage: top.stage, by: top.id, reason: [top.reason, ...top.more, ...also].filter(Boolean).join(' ') };
 }
 
-/** Whether the CRM has to hear of it: another stage, or a new reason where the reason matters. */
-export const news = (was, now) => was?.stage !== now.stage || (NOTED.has(now.stage) && !!was.reason && was.reason !== now.reason);
+const needs = t => new Set((String(t).match(new RegExp(`${NEEDS.source}|\\bhsm\\b`, 'gi')) ?? []).map(w => w.toLowerCase().replace(/[^a-z0-9]/g, '')));
+/** Whether the CRM has to hear of it. The market counts the same stage written twice as done twice, so only another stage is news,
+ *  or a hand-over that names a requirement the owner has not heard of. The rest of what happened is told to the owner in words. */
+export const news = (was, now) => was?.stage !== now.stage || (now.stage === 'handed_to_owner' && !!was.reason && [...needs(now.reason)].some(w => !needs(was.reason).has(w)));
