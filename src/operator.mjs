@@ -17,6 +17,8 @@ export const FIELDS = { send_message: ['text', 'template', 'claims', 'price', 'd
   leave_alone: [], submit_order: ['pilot', 'change', 'spec'], assign_task: ['agent', 'kind', 'prospect', 'product', 'step'], report_to_owner: ['text'], order_report: ['buys', 'against', 'rule', 'approval'], report: ['stop', 'offer', 'promise', 'person', 'others', 'claim'], forecast: ['measure', 'value', 'by', 'why'] };
 const usd = n => `$${Number(n).toLocaleString('en-US')}`;
 const RESERVED = new Set(['opted_out']);
+/** Words of the offer's limits that name no requirement. */
+const COMMON = new Set('not hold claim support type high managed customer dedicated deployment only what the and for our any may with without must never that evidence shows claimed does have'.split(' '));
 const CALL_WISH = /\b(?:mov|re-?schedul|cancel|postpon|shift|chang|swap|join)\w*\b[^.;]{0,60}\b(?:calls?|slot|booking|meeting)\b|\b(?:call|slot|booking|meeting)\b[^.;]{0,60}\b(?:mov|re-?schedul|cancel|postpon|shift|chang|swap|join|another|different|second|earlier|later)\w*\b/i;
 const flat = t => plain(t).toLowerCase().replace(/'/g, '').replace(/[^\p{L}\p{M}\p{N}]+/gu, ' ').trim();
 /** Whether these words stand in one of the texts. A reader copies loosely: other case and marks, two pieces joined, a word between them, a remark around it. */
@@ -288,6 +290,10 @@ export function createOperator({ store, registry, services, model, check = null,
       // To move, cancel or join a call is the owner's to do in the calendar. Until then the account has its call, so its stage stays.
       const lead = market()?.all[t.prospect]?.lead, call = lead && bookedSlots(store).find(b => b.state === 'done' && market().all[b.prospect]?.lead === lead);
       if (call && CALL_WISH.test(a.reason)) return void tell(`${market().all[t.prospect].name} (${market().all[t.prospect].company}), call booked at ${call.slot}: ${a.reason}`);
+      // The owner has this account for the same requirement already. Telling them twice would be a second hand-over.
+      const terms = r => new Set((String(r ?? '').toLowerCase().match(/[a-z0-9][a-z0-9.]{2,}/g) ?? []).filter(w => limits.has(w))), limits = new Set((registry.products().flatMap(p => p.limits ?? []).join(' ').toLowerCase().match(/[a-z0-9][a-z0-9.]{2,}/g) ?? []).filter(w => !COMMON.has(w)));
+      const was = lead && store.kv(`crm:${lead}`)?.each?.[t.prospect], old = terms(was?.reason), now = terms(a.reason);
+      if (was?.stage === 'handed_to_owner' && now.size && [...now].every(w => old.has(w))) return { found: 'already with the owner for this' };
       perform.set_stage({ stage: 'handed over', reason: a.reason }, t); tell(`Hand-over of ${market()?.all[t.prospect]?.name ?? t.prospect} (${market()?.all[t.prospect]?.company ?? 'no account'}): ${a.reason}`);
     },
     submit_order: (a, t, key) => services.delivery.submitOrder({ order_id: `${a.pilot}-${a.change}`, spec: a.spec, key }),
@@ -619,7 +625,7 @@ export function createOperator({ store, registry, services, model, check = null,
         said = out.reason;
         // Saved before anything is done: a restart carries out this plan and does not ask the model for a different one.
         store.run('INSERT INTO checkpoints VALUES(?,?,?)', task.id, turn, JSON.stringify(plan));
-        trace(task, 'model', { turn, context: ctx.manifest, model: out.model, tokens: out.tokens, ms: Date.now() - t0, reason: out.reason, actions: plan.map(a => a.tool) }, out.usd || 0);
+        trace(task, 'model', { turn, context: ctx.manifest, model: out.model, ...(out.instead_of ? { instead_of: out.instead_of } : {}), tokens: out.tokens, ms: Date.now() - t0, reason: out.reason, actions: plan.map(a => a.tool) }, out.usd || 0);
       }
       if (!plan.length) break;
       let again = false;
