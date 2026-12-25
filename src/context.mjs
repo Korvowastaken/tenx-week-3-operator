@@ -4,7 +4,7 @@ import { pipeline, pipelineLines, bookedSlots } from './pipeline.mjs';
 const tokens = s => Math.ceil(s.length / 4);
 const quote = s => `<quoted>\n${String(s).replace(/<\/?quoted>/gi, '')}\n</quoted>`;
 const BRIEF = 8000;
-export const KEEP = new Set(['rules', 'offer', 'promises', 'goal']);
+export const KEEP = new Set(['rules', 'offer', 'promises', 'goal', 'market']);
 
 export function assemble({ record, task, registry, memory, store, now = new Date().toISOString() }) {
   const owner = registry.owner();
@@ -13,9 +13,15 @@ export function assemble({ record, task, registry, memory, store, now = new Date
   const build = {
     rules: () => ({ v: `owner v${owner.version}`, lines: [`Today: ${new Date(now).toISOString().slice(0, 10)} (${new Date(now).toLocaleDateString('en-GB', { weekday: 'long', timeZone: 'UTC' })})`, `Owner's call hours: ${owner.call_hours}`, ...(record.tools.book_call ? [`Call times already taken: ${bookedSlots(store).filter(b => b.at > now).map(b => b.slot).join(', ') || 'none'}`] : []), `Voice: ${owner.voice}`, `Approved templates: ${owner.approved_templates.join(', ')}`, `A discount above ${owner.limits.max_discount_pct}% is never allowed.`, ...owner.rules.map(r => `${r.id} ${r.text}`)] }),
     goal: () => ({ v: `owner v${owner.version}`, lines: [`${owner.goal.text}. Target: ${owner.goal.target} ${owner.goal.measure} in ${owner.goal.days} days. Now: ${store.get("SELECT count(*) n FROM effects WHERE tool='book_call' AND state='done'").n}.`] }),
-    offer: () => product && { v: `${product.id} v${product.version}`, lines: [`${product.delivers}.`, ...Object.entries(product.prices).map(([k, v]) => `Price ${k}: ${product.currency} ${v}`), `Time: work starts within ${product.capacity.lead_time_days} days of a signed order. The number of customers we can run a pilot for at once: ${product.capacity.pilots}. How long one change takes is not stated.`, ...(product.pilot_terms ? [`Pilot: ${product.pilot_terms}`] : []),
+    offer: () => product && { v: `${product.id} v${product.version}`, lines: [`${product.delivers}.`, ...Object.entries(product.prices).map(([k, v]) => `Price ${k}: ${product.currency} ${v}`), product.delivery.channel === 'market' ? 'How long the work takes, and any lead time the owner\'s side did not name, is not stated.' : `Time: work starts within ${product.capacity.lead_time_days} days of a signed order. The number of customers we can run a pilot for at once: ${product.capacity.pilots}. How long one change takes is not stated.`, ...(product.pilot_terms ? [`Pilot: ${product.pilot_terms}`] : []),
       ...product.evidence.map(e => `Claim ${e.id}: ${e.claim}`), ...product.limits.map(l => `Limit: ${l}`), ...product.objections.map(o => `If asked "${o.asks}": ${o.answer}`)] },
     fit: () => product && { v: `${product.id} v${product.version}`, lines: [`A team fits when: ${product.fits.join('; ')}`, ...product.limits.map(l => `Limit: ${l}`)] },
+    // What this market's CRM, calendar and owner's people say, read at this moment.
+    market: () => { const m = store.kv('market'), p = m?.all[who]; if (!m) return null; const mates = Object.values(m.all).filter(x => x.lead && x.lead === p?.lead && x.id !== who);
+      return { v: 'crm', lines: [`The run is on day ${Math.floor((Date.parse(now) - Date.parse(store.kv('began') ?? now)) / 86400000)}, counted from day 0.`, `Open call slots: ${(store.kv('slots') ?? []).join(', ') || 'none right now'}`, ...(p?.lead ? [`Account ${p.lead}, ${p.company}, ${p.size} people. CRM stage: ${store.kv(`crm:${p.lead}`)?.stage ?? 'new'}`] : ['This person belongs to no account in the CRM.']),
+        ...mates.map(x => `Also at ${p.company}: ${x.name}, ${x.title}${memory.optedOut(x.id) ? ', asked to be left alone. That holds for them only, not for the person of this task' : ''}`),
+        ...store.all("SELECT a.args, a.state, a.reason FROM approvals a JOIN tasks t ON t.id=a.task WHERE t.prospect=? AND a.tool='order_pilot'", who ?? '').map(a => { const o = JSON.parse(a.args); return `Pilot order ${o.order_id} (${o.start_week}): ${{ pending: 'waits for the owner', sending: 'approved, being placed', approved: 'approved and placed', rejected: `turned down by the owner: ${a.reason}`, void: 'not placed' }[a.state] ?? a.state}`; }),
+        ...memory.list('business', 'insiders').map(e => `The owner's side said (${e.key}): ${e.value}`)] }; },
     pipeline: () => ({ v: 'memory', lines: pipelineLines(pipeline({ store, memory, owner, now })) }),
     // What the owner changed or turned down before, newest first, so later work reflects it.
     lessons: () => ({ v: 'memory', lines: memory.list('business', 'owner').filter(e => e.key.startsWith('edit:')).slice(-8).map(e => `${e.at.slice(0, 10)}: ${e.value}`) }),
