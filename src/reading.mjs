@@ -34,7 +34,23 @@ const RUDE = /^(?:(?:please|just|oh|and|now|ok|okay|hey|so|then) )*(?:buzz|piss|
 const BARE = /^(?:(?:please|just|ok|okay|now|hey|no|and) )*(?:stop|quit)(?: (?:it|this|that|now|please|pls|plz|already|here|all|immediately|thanks|thank you))*$/i;
 // "Don't stop emailing me" is the opposite. "Why don't you stop" is not.
 const KEEP_ON = /(?<!\bwhy )\b(?:please )?(?:don't|do not|dont|never) (?:ever |please |you dare |you ever )?(?:stop|quit|unsubscribe|opt|remove|take)\b[^.,;!?\n]*/gi;
-export function wantsStop(text) {
+const MONTH = 'jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?', COUNT = { a: 1, an: 1, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6 }, WEEKDAYS = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'];
+const WHEN = String.raw`(?:(?:the )?(?<part>start|beginning|middle|end) of )?(?:week[- ]?(?<week>\d{1,2})|day[- ]?(?<day>\d{1,3})|next (?<next>week|month)|(?:in |another )?(?<n>an?|one|two|three|four|five|six|\d{1,2}) (?<unit>day|week|month)s?|(?:next )?(?<wd>mon|tues|wednes|thurs|fri|satur|sun)day|(?:the )?(?<d1>\d{1,2})(?:st|nd|rd|th)? (?:of )?(?<m1>${MONTH})|(?<m2>${MONTH})(?: (?<d2>\d{1,2})(?:st|nd|rd|th)?)?|(?<iso>\d{4}-\d\d-\d\d))\b`;
+const TALK = String.raw`(?:contact(?:ing)?|e-?mail(?:ing|s)?|writ(?:e|ing)|messag(?:e|es|ing)|mail(?:ing|s)?|ping(?:ing)?|(?<call>call(?:ing|s)?)|chas(?:e|ing)|reach(?:ing)? out|follow(?:ing)? up|get(?:ting)? in touch|bother(?:ing)?|send(?:ing)? (?:me|us))`;
+// "Do not contact me until week 4" asks for silence that ends. "Email me again in week 4" asks us to come back then.
+const SILENT = String.raw`\b(?:do not|don't|dont|never|stop|no need to|hold off(?: on)?|pause|no(?: more| further)?)(?: \w+)? ${TALK}\b[^.!?,;\n]{0,40}?\b(?:until|till|before) (?<aft>after )?${WHEN}`, LATER = String.raw`\b(?:contact|e-?mail|write|message|ping|reach out|check (?:back|in)|follow up|get back|circle back|come back|try (?:me |us )?again|touch base|reconnect|get in touch)\b[^.!?,;\n]{0,30}? (?:(?<how>in|on|after|from|around) )?${WHEN}`;
+/** Until when this person wants to hear nothing from us: { at, quiet, rest }, or null. quiet: they want no answer to this message either. */
+export function resumeAt(text, now, began = null) {
+  const t = plain(text), silent = new RegExp(SILENT, 'i').exec(t), m = silent ?? new RegExp(LATER, 'i').exec(t); if (!m) return null;
+  const g = m.groups, DAY = 86400000, day = x => Date.parse(`${new Date(x).toISOString().slice(0, 10)}T00:00:00Z`), today = day(Date.parse(now)), start = began && day(Date.parse(began)), after = g.aft || g.how?.toLowerCase() === 'after' ? 1 : 0;
+  if (!silent && g.m2 && !g.how && !g.d2) return null; // "if I write, may I" names no month
+  const date = (d, mon) => { const y = new Date(today).getUTCFullYear(), i = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'].indexOf(mon.slice(0, 3).toLowerCase()), at = Date.UTC(y, i, Number(d ?? 1)); return at < today - 31 * DAY ? Date.UTC(y + 1, i, Number(d ?? 1)) : at; }, weekday = i => today + ((i - new Date(today).getUTCDay() + 7) % 7 || 7) * DAY;
+  let at = g.week ? start && start + (g.week - 1 + after) * 7 * DAY : g.day ? start && start + (Number(g.day) + after) * DAY : g.next ? (/week/i.test(g.next) ? weekday(1) : Date.UTC(new Date(today).getUTCFullYear(), new Date(today).getUTCMonth() + 1, 1)) : g.n ? today + (COUNT[g.n.toLowerCase()] ?? Number(g.n)) * { day: 1, week: 7, month: 30 }[g.unit.toLowerCase()] * DAY : g.wd ? weekday(WEEKDAYS.indexOf(g.wd.slice(0, 3).toLowerCase())) + after * DAY : g.iso ? Date.parse(g.iso) + after * DAY : date(g.d1 ?? g.d2, g.m1 ?? g.m2) + after * DAY;
+  if (at && /week/i.test(m[0]) && g.part) at += { middle: 2, end: 4 }[g.part.toLowerCase()] * DAY || 0;
+  return at > Date.parse(now) ? { at: new Date(at).toISOString(), quiet: !!silent && !g.call, rest: t.replace(m[0], ' ') } : null;
+}
+export function wantsStop(raw) {
+  const text = plain(raw).replace(new RegExp(SILENT, 'gi'), ' ');
   // "Don't call me, email me instead" chooses a way to talk. Not to be called is only then no wish to be left alone.
   const calls = /\b(?:please )?(?:don't|do not|dont|never|no need to|stop) (?:ever )?(?:call(?:ing)?|phon(?:e|ing)|ring(?:ing)?|text(?:ing)?)(?:(?:,| or| and) (?:call(?:ing)?|phon(?:e|ing)|text(?:ing)?))*(?: (?:me|us))?\b/gi, bare = plain(text).replace(calls, ' ');
   // "Do not call or email me" refuses both.
@@ -47,7 +63,9 @@ export function wantsStop(text) {
 
 const AUTO = /^\W*(?:re: ?|subject: ?)*(?:automatic|automated|auto)[ -]?(?:reply|response|message|answer)|\bthis is an? auto(?:matic|mated)?[ -]?(?:reply|response|message)|^\W*(?:out of (?:the )?office|undeliverable|delivery (?:has )?failed|mail delivery|abwesenheit|automatische antwort|r[ée]ponse automatique|respuesta autom[áa]tica|resposta autom[áa]tica|risposta automatica)/i;
 const AWAY = /\b(?:i am|i'm|i will be|we are|we're|currently)\b[^.?!]{0,40}\b(?:out of (?:the )?office|away|on (?:\w+ )?(?:leave|holiday|holidays|vacation)|travelling|traveling)\b/i, BACK = /\b(?:until|till|back (?:on|in)|return(?:ing)?|limited access|urgent|in my absence)\b/i;
-const isAuto = t => AUTO.test(t) || (AWAY.test(t) && BACK.test(t) && !t.includes('?'));
+// "I'm away until Friday, please book a call for then" was written by a person.
+const WISH = /\b(?:book|order|schedule|set up|go ahead|sign us up|quote)\b/i;
+const isAuto = t => AUTO.test(t) || (AWAY.test(t) && BACK.test(t) && !t.includes('?') && !WISH.test(t));
 
 const POLITE = String.raw`hi|hello|hey|dear|thanks|thank|thankyou|thx|ty|cheers|you|your|you're|u|so|very|much|many|a|lot|again|for|that|this|the|it|all|of|help|info|information|quick|fast|kind|reply|answer|message|time|appreciate|appreciated|i|we|really|too|welcome|bye|goodbye|have|nice|lovely|good|great|day|evening|weekend|week|one|talk|speak|soon|later|see|regards|best|take|care|merci|beaucoup|gracias|muchas|danke|schön|grazie|obrigado|obrigada|tack|takk|bedankt|haha|lol|and|to|አመሰግናለሁ|እናመሰግናለን`;
 const YES = String.raw`ok|okay|perfect|sounds|sure|yes|yep|agreed|works|fine|awesome|cool|excellent|brilliant|noted|got|will|do|super|is|me`;
