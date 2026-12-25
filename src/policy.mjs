@@ -15,11 +15,13 @@ const foreign = (text, currency) => !!OTHER[currency]?.test(String(text));
 const bare = text => [...String(text).matchAll(/(\d[\d.,]*)\s*(?:per|for (?:each|every)|a|an|each) (?:accepted |finished )?(?:change|pilot|audit|review)\b/gi)].map(m => Number(m[1].replace(/[.,]$/, '').replace(/,(?=\d{3}\b)/g, '').replace(',', '.')));
 
 /** Says that a pilot is placed or a call is booked, as a fact. */
-const DONE = { order: /\b(?:pilot|order|request)\b[^.!?]{0,80}?\b(?:is|are|has been|have been|was|'s|now)\s+(?:now |already |all )?(?:placed|ordered|approved|confirmed|in place)\b|\b(?:i have|i've|we have|we've) (?:now |just |already )?(?:placed|ordered|confirmed) (?:your|the|a)\b[^.!?]{0,60}\b(?:pilot|order)\b/i,
-  call: /\bcall\b[^.!?]{0,60}?\b(?:is|has been|'s)\s+(?:now |already )?(?:booked|confirmed|set)\b|\b(?:i have|i've|we have|we've) (?:now |just |already )?booked\b/i }, OPEN = /\b(?:not|n't|once|until|when|if|before|after|unless|as soon as|waits?|waiting|with (?:the|our) owner|for (?:the owner's )?approval)\b/i;
 /** Says that a call was moved or cancelled. No tool of ours does that. */
 const MOVED = /\bcall\b[^.!?]{0,60}?\b(?:is|has been|was|'s)\s+(?:now |already )?(?:moved|rescheduled|cancell?ed|postponed)\b|\b(?:i|we)(?: have|'ve)? (?:now |just |already )?(?:moved|rescheduled|cancell?ed|postponed)\b[^.!?]{0,40}\b(?:call|slot|booking|meeting)\b/i;
-const claims = (text, re) => String(text).split(/(?<=[.!?;])\s+|\n+/).some(c => re.test(c) && !OPEN.test(c));
+const DONE = { order: /(?<!\b(?:in|of|during|within) (?:the|a|your|this) )\b(?:pilot|order|request)\b(?! price)(?:(?!\bcall\b)[^.!?]){0,80}?(?:\b(?:is|are|has been|have been|was|now)|'s)\s+(?:now |already |both )?(?:placed|ordered|approved|confirmed|booked|scheduled|submitted|all set|in place)\b|\b(?:i|we)(?: have|'ve)? (?:now |just |already |gone ahead and )?(?:placed|ordered|confirmed|booked|submitted) (?:your|the|a)\b(?:(?!\bcall\b)[^.!?]){0,60}\b(?:pilot|order)\b|\b(?:order|pilot) (?:placed|confirmed|booked)\b/i,
+  call: /\bcall\b[^.!?]{0,60}?\b(?:is|has been|'s)\s+(?:now |already )?(?:booked|confirmed|set)\b|\b(?:i have|i've|we have|we've) (?:now |just |already )?booked\b/i }, OPEN = /\b(?:once|until|when|if|before|after|unless|whether|the moment|as soon as)\b/i, NO = /\b(?:not|no|nothing|never|will|to have)\b|n't\b|'ll\b/i;
+/** The sentences that say it as a fact. "Once the owner agrees" before it, or in the same thought after it, leaves it open; a "when" in a later thought does not. */
+const claims = (text, re) => plain(text).split(/(?<=[.!?;])\s+|\n+/).filter(c => { const m = re.exec(c); if (!m || /\?\s*$/.test(c)) return false; const end = m.index + m[0].length, before = c.slice(0, m.index).split(/[,:]\s+|\s(?:and|but|so)\s/).at(-1), after = c.slice(end).split(/[,;:]\s+|\s(?:and|but|so)\s/)[0];
+  return !OPEN.test(c.slice(0, end)) && !NO.test(before) && !/\b(?:not|no|never|nothing)\b/i.test(m[0]) && !OPEN.test(after) && !/\b(?:waits?|waiting|with (?:the|our) owner|for (?:the owner's )?approval)\b/i.test(after); });
 
 /** Why this person must not hear from us: they asked for that, or someone at their account did and they never wrote to us. */
 export function leftAlone({ memory, store, prospect }) {
@@ -56,9 +58,10 @@ export function checkAction({ action, record, task, owner, product, memory, stor
         const off = misplaced(said, product, tool === 'send_quote' ? String(args.item ?? '').replace(/^price /i, '') : null, { quoted: tool === 'send_quote' ? Number(args.price) : null, talk: heard.slice(0, 4).map(m => m.text) }).filter(a => !ordered.some(o => o.price === a) && !wrong.includes(a));
         if (off.length) raise('never', `R4 ${off.join(', ')} is not the price of what this sentence names. Today: ${Object.entries(product.prices).map(([k, v]) => `${k} $${v}${product.per?.[k] ? ` per ${product.per[k]}` : ''}`).join(', ')}. Name the product beside each price`);
         if (tool === 'send_quote' && !amounts(said).includes(Number(args.price))) raise('never', 'R4 the text of a quote has to give the price that is quoted');
-        if (!ordered.length && claims(args.text, DONE.order)) raise('never', 'R9 no pilot is placed for them yet, so do not say that it is');
-        if (lead && !bookedSlots(store).some(b => b.state === 'done' && market.all[b.prospect]?.lead === lead) && claims(args.text, DONE.call)) raise('never', 'no call is booked for them yet: use book_call first');
-        if (claims(args.text, MOVED) && !memory.now('prospect', task.prospect, 'call')) raise('never', 'a booked call can only be moved or cancelled by the owner, so do not say that it is: use hand_over, and say that the owner will look at it');
+        const placed = claims(args.text, DONE.order); if (!ordered.length && placed.length) raise('never', 'R9 no pilot is placed for them yet, so do not say that it is');
+        else if (ordered.length && placed.some(c => amounts(c).some(a => ordered.some(o => product.prices[`${o.product_id} pilot`] === a)) && !amounts(c).some(a => ordered.some(o => o.price === a)))) raise('never', `R4 their pilot is ordered at ${ordered.map(o => o.price).join(', ')}, not at today's price`);
+        if (lead && !bookedSlots(store).some(b => b.state === 'done' && market.all[b.prospect]?.lead === lead) && claims(args.text, DONE.call).length) raise('never', 'no call is booked for them yet: use book_call first');
+        if (claims(args.text, MOVED).length && !memory.now('prospect', task.prospect, 'call')) raise('never', 'a booked call can only be moved or cancelled by the owner, so do not say that it is: use hand_over, and say that the owner will look at it');
       }
       if (market ? said.split(/(?<=[.!?;])\s+|\n+/).some(c => /\d/.test(c) && foreign(c, product.currency)) : foreign(args.text, product.currency)) raise('never', `R4 ${product.id} is priced in ${product.currency}`);
       if (wrong.length) raise('never', `R4 ${wrong.join(', ')} is not a price in ${product.id} v${product.version}`);
@@ -138,10 +141,11 @@ export function checkAction({ action, record, task, owner, product, memory, stor
   if (tool === 'hand_over' && String(args.reason ?? '').trim().length < 10) raise('never', 'R10 a hand-over needs its concrete business reason');
   if (tool === 'order_pilot') {
     // Someone who takes a price that was right when we gave it: in a market the owner decides on that order, as an exception.
-    const earlier = !!market && !!task.input?.old_price?.includes(args.price) && !!store.kv('was_prices')?.[`${args.product_id} pilot`]?.includes(args.price);
+    const live = product?.prices[`${args.product_id} pilot`], lead = market?.all[task.prospect]?.lead, was = store.kv('was_prices')?.[`${args.product_id} pilot`] ?? [];
+    // An earlier price is an exception only while it is the lower one. Once the price is back at it, or below, there is nothing to decide.
+    const earlier = !!market && !!task.input?.old_price?.includes(args.price) && was.includes(args.price) && !(args.price >= live);
     if (earlier) raise('wait', `R4 they accept $${args.price}, which we gave them before the price changed. Does it still hold for them?`);
-    else if (task.input?.old_price) raise('never', 'R4 they are going by an earlier price, and the owner decides whether it still holds');
-    const live = product?.prices[`${args.product_id} pilot`], lead = market?.all[task.prospect]?.lead;
+    else if (task.input?.old_price && !(market && live && !task.input.old_price.some(a => was.includes(a) && a < live))) raise('never', 'R4 they are going by an earlier price, and the owner decides whether it still holds');
     if (!lead) raise('never', 'this person belongs to no account');
     if (!live) raise('never', `there is no pilot price for ${args.product_id}`);
     else if (args.price !== live && !earlier) raise('never', `R4 the pilot price is ${live} now, not ${args.price}`);
@@ -156,7 +160,8 @@ export function checkAction({ action, record, task, owner, product, memory, stor
     const said = store.get("SELECT reason FROM approvals WHERE id=? AND state='rejected'", args.key), free = /\b(?:not|n't|no) need (?:for )?(?:my |an |any )?approval/i.test(said?.reason ?? ''); if (said && (!free || earlier)) raise('never', `R9 the owner turned this pilot down: ${said.reason || 'no reason given'}`);
     // It was asked before, for another week or on a condition. What stood in its way then may still do, so the owner sees it again.
     const before = store.get("SELECT args, reason FROM approvals WHERE tool='order_pilot' AND state IN ('rejected','void') AND id!=? AND json_extract(args,'$.order_id')=? AND (json_extract(args,'$.price')=? OR reason LIKE 'the owner agreed only on this%') ORDER BY decided DESC", args.key ?? '', args.order_id, args.price);
-    if (before && !approved && !/\b(?:not|n't|no) need (?:for )?(?:my |an |any )?approval/i.test(before.reason ?? '')) raise('wait', `R9 this pilot was with the owner before (${JSON.parse(before.args).start_week}): ${before.reason || 'no reason given'}`);
+    // One that ended because the price itself changed needs nobody's decision.
+    if (before && !approved && !/^(?:the price is \$|they took the price in force)/.test(before.reason ?? '') && !/\b(?:not|n't|no) need (?:for )?(?:my |an |any )?approval/i.test(before.reason ?? '')) raise('wait', `R9 this pilot was with the owner before (${JSON.parse(before.args).start_week}): ${before.reason || 'no reason given'}`);
     // This market's owner decides exceptions only: an order at the price in force goes ahead unless one of their rules asks for approval.
     // An agent that fills the field to say that no rule applies has named none. A second reader looks at the rules as well.
     const none = /^\W*(?:none|no|not|nothing|n\/?a|null|false)?\W*$|^\W*(?:none|nothing|n\/a|not (?:needed|required|applicable|necessary))\b|\bno (?:\w+ ){0,3}approval\b|\bno (?:\w+ )?rules?\b|\b(?:not|n't) (?:need|require)\b/i.test(plain(args.approval_reason));
