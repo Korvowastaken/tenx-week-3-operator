@@ -47,7 +47,8 @@ export function verdict(got, { price = null, live = [] } = {}) {
   if (/\b(?:condition\w*|partial\w*|amend\w*|changes|counter\w*)\b/.test(said)) return 'conditions';
   if (!/\b(?:approved?|yes|ok|okay|true|accept(?:ed)?|grant(?:ed)?|agreed?|confirm(?:ed)?|fine|go ahead)\b/.test(said)) return null;
   // A yes that names another amount than the one asked for, and not that one, is not a yes to this order.
-  const sums = amounts(note); return price != null && sums.length && !sums.includes(price) && sums.some(a => !live.includes(a)) ? 'conditions' : 'approve';
+  const sums = amounts(note); // Today's list price may be told beside a yes, unless it is what the yes is for.
+  return price != null && sums.length && !sums.includes(price) && (sums.some(a => !live.includes(a)) || !/\b(?:list|normal\w*|usual\w*|standard|instead of|rather than|although|though|despite)\b/i.test(note)) ? 'conditions' : 'approve';
 }
 
 const unfinished = (s, who) => s.store.get("SELECT 1 FROM tasks WHERE prospect=? AND state IN ('queued','running') AND coalesce(note,'') NOT LIKE 'hold:%' AND due<=?", who, s.store.kv('clock'));
