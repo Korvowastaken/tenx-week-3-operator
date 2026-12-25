@@ -69,7 +69,7 @@ export function slotTime(slot, began) {
   return d && began ? Date.parse(`${String(began).slice(0, 10)}T${d[2]}:${d[3]}Z`) + Number(d[1]) * DAY : NaN;
 }
 /** The market's slots a call can still have: not passed, and not one we took since the list was read. */
-export const openSlots = (store, now) => { const taken = bookedSlots(store).map(b => b.slot); return (store.kv('slots') ?? []).filter(s => !taken.includes(s) && !(slotTime(s, store.kv('began')) <= Date.parse(now))); };
+export const openSlots = (store, now) => { const taken = bookedSlots(store).map(b => b.slot), at = s => slotTime(s, store.kv('began')); return (store.kv('slots') ?? []).filter(s => !taken.includes(s) && !(at(s) <= Date.parse(now))).map((s, i) => [s, i]).sort(([a, i], [b, j]) => (Number.isNaN(at(a)) || Number.isNaN(at(b)) ? i - j : at(a) - at(b))).map(([s]) => s); };
 /** Calls already in the owner's calendar, and those being booked. */
 export const bookedSlots = store => store.all("SELECT e.key, e.state, e.args, t.id task, t.prospect FROM effects e JOIN tasks t ON t.id = substr(e.key,1,instr(e.key,'#')-1) WHERE e.tool='book_call' AND e.state!='failed'")
   .map(r => ({ key: r.key, state: r.state, task: r.task, prospect: r.prospect, slot: JSON.parse(r.args).slot })).filter(b => b.slot).map(b => ({ ...b, at: /\d{4}-\d\d-\d\dT\d\d:\d\d$/.test(b.slot) ? `${b.slot}Z` : b.slot }));
