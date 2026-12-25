@@ -28,3 +28,8 @@ test('an outage or a refused text does not switch, and the first key is tried ag
 test('without a backup, or with both empty, the error is the one we know', async () => {
   await assert.rejects(setup({ one: no(402, 'Insufficient credits') }, { backup: null }).ask(), e => e.status === 402 && !e.outage); await assert.rejects(setup({ one: no(402, 'Insufficient credits'), two: no(402, 'Insufficient credits') }).ask(), e => e.status === 402);
 });
+
+test('when the second key is empty too, the first is tried again, and used if it was topped up', async () => {
+  let one = no(402, 'Insufficient credits'), two = GOOD; const x = setup({ one: () => one(), two: () => two() }); await x.ask(); one = GOOD; two = no(402, 'Insufficient credits');
+  assert.equal((await x.ask()).reason, 'ok'); await x.ask(); assert.deepEqual(x.used, ['one', 'two', 'two', 'one', 'one']); assert.match(x.switched.at(-1), /^back to the first key/);
+});

@@ -31,7 +31,9 @@ export function openRouterModel({ models, key = keyFromFile(), backup = null, on
   let onBackup = 0;
   const ask = async (id, req) => {
     if (onBackup && Date.now() - onBackup >= retryKeyMs) onBackup = 0;
-    if (!backup || onBackup) return askWith(onBackup ? backup : key, id, req);
+    if (!backup) return askWith(key, id, req);
+    // When the second key has no credit either, the first may have been topped up since.
+    if (onBackup) try { return await askWith(backup, id, req); } catch (e) { if (!spent(e)) throw e; const r = await askWith(key, id, req).catch(() => { throw e; }); onBackup = 0; onSwitch(`back to the first key: ${e.message}`); return r; }
     try { return await askWith(key, id, req); } catch (e) {
       if (!spent(e)) throw e;
       if (!onBackup) { onBackup = Date.now(); onSwitch(e.message); }

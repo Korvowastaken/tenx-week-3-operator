@@ -29,7 +29,7 @@ async function connect({ world, dir, stopped }) {
 // The backup key is for the service alone, so that rehearsals and evals cannot use it up.
 const backupKey = () => { try { return process.env.OPENROUTER_BACKUP_KEY_FILE ? keyFromFile(process.env.OPENROUTER_BACKUP_KEY_FILE) || null : null; } catch (e) { log('key', { error: 'the backup key could not be read' }); return null; } };
 // The scripted model is for rehearsals that cost nothing.
-const model = process.env.OPERATOR_MODEL === 'scripted' ? (await import('../market/scripted.mjs')).scripted : openRouterModel({ ...modelConfig(), backup: backupKey(), onSwitch: why => log('key', { now: 'backup', why }) });
+const model = process.env.OPERATOR_MODEL === 'scripted' ? (await import('../market/scripted.mjs')).scripted : openRouterModel({ ...modelConfig(), backup: backupKey(), onSwitch: why => log('key', { now: /^back to/.test(why) ? 'first' : 'backup', why }) });
 // The owner's real delivery harness: off unless OPERATOR_FACTORY_FILE names a file { url, secret_file, world, max_orders }.
 const ownHarness = file => { if (!file) return null; const f = JSON.parse(fs.readFileSync(file, 'utf8')); return { client: factoryClient({ url: f.url, secret: fs.readFileSync(f.secret_file, 'utf8').split('\n')[0].trim() }), world: f.world, maxOrders: f.max_orders ?? 1 }; };
 const factory = ownHarness(process.env.OPERATOR_FACTORY_FILE);
