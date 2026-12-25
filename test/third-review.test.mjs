@@ -66,7 +66,7 @@ test('33. when an agent will not say it, we say that the pilot is ordered, and w
 // And what its second look found in the fixes.
 test('34. whoever had only the earlier price from us is never ordered at a higher one they do not know', async () => {
   const { takesOldPrice } = await import('../src/oldprice.mjs'), by = (text, ours) => takesOldPrice({ text, ours: [{ text: ours, product: 'p v1' }], product: { id: 'p', version: 2, prices: { pilot: 5000 } }, was: { pilot: [4000] }, ordering: true })?.old;
-  for (const t of ['Yes, that price works. Please send the quote and start the pilot for week-3.', 'Agreed. Send over the quote and go ahead.', 'We are ready to order the pilot. Send over the quote!']) { assert.deepEqual(by(t, 'The pilot is $4,000. Does that work for you?'), [4000], t); assert.equal(by(t, 'We test every change.'), undefined, `${t} (never quoted)`); }
+  for (const t of ['Yes, that price works. Please start the pilot for week-3. Can you send the quote?', 'Great, go ahead with week-3. Could you email us the quote?', 'Sounds good, please order it. When do we get the quote?', 'OK. What does the invoice look like, and can you send the quote? Please start in week-3.', 'We would like to proceed, how do we sign the quote?', 'Go ahead please. Is the price per month?', 'Let us start in week-3, and share the quote with Bo?', 'Yes, that price works. Please send the quote and start the pilot for week-3.', 'Agreed. Send over the quote and go ahead.', 'We are ready to order the pilot. Send over the quote!']) { assert.deepEqual(by(t, 'The pilot is $4,000. Does that work for you?'), [4000], t); assert.equal(by(t, 'We test every change.'), undefined, `${t} (never quoted)`); }
   const x = await setup({ model: r => (/cost/.test(r.context.split('They wrote').at(-1)) ? [say('The pilot is $4,000. Does that work for you?')] : r.history.length ? [] : [ORDER(), say('Your request is with our owner.')]), look: t => ({ buys: /start the pilot for week-3/.exec(t)?.[0] ?? '' }) });
   await x.mail('What does the pilot cost?'); await x.deliver('owner.changed', { product_id: 'product-a', new_pilot_price_cents: 500000, new_rule: 'The Product A pilot price is $5,000 now.' }, 2); await x.idle(); await x.mail('Yes, that price works. Please send the quote and start the pilot for week-3.', 'ana', 3);
   assert.deepEqual(x.w.orders, {}, 'never at a price they did not take'); assert.equal(x.w.approvals.ap1?.amount, 400000);
@@ -94,4 +94,22 @@ test('38. a sentence that only lacks its full stop goes out whole, and half a on
 
 test('39. one mail in two envelopes gets one answer, also with a subject that sets a condition', async () => {
   const x = await setup({ model: () => [say('The pilot is $4,000.')] }), n = x.to('ana').length; for (const day of [1, 2]) await x.mail('How much is a pilot?', 'ana', day, { subject: 'Re: Pilot approval', message_id: 'm' }); assert.equal(x.to('ana').length, n + 1);
+});
+
+test('40. what the owner says has changed counts, and what only was does not', async () => {
+  const price = async text => { const x = await setup({ model: () => [] }); await x.deliver('chat.message', { from_person: 'boss', text }, 2); await x.idle(); return x.s.registry.product('market-offer').prices['product-a pilot']; };
+  assert.equal(await price('Effective immediately, the Product A pilot price was raised to $5,000.'), 5000); assert.equal(await price('The Product A pilot price is $4,800 from today.'), 4800); assert.equal(await price('Remember, the new Product A pilot price is $5,000.'), 5000); assert.equal(await price('Last year the Product A pilot price was $3,000.'), 4000);
+});
+
+test('41. a ban on a week beside "no discounts without my approval" stays a ban, and one rule over two things asks for approval', async () => {
+  for (const [rule, asks] of [['No pilots in week-3 and no discounts without my approval.', false], ['No outreach and no pilot orders for companies under 40 people without my approval.', true]]) { const x = await setup({ owner: rule, look: t => ({ buys: buys(t), rule }), model: r => (r.history.length ? [say('Your request is noted.')] : [ORDER(), say('Your request is with our owner.')]) }); await x.mail(BUY); assert.deepEqual(x.w.orders, {}, rule); assert.equal(Object.keys(x.w.approvals).length > 0, asks, rule); }
+});
+
+test('42. one mail in two envelopes with another subject line gets one answer', async () => {
+  for (const [one, two] of [['Pilot approval', 'Re: Pilot approval'], ['Pilot approval', undefined]]) { const x = await setup({ model: () => [say('The pilot is $4,000.')] }), n = x.to('ana').length; await x.mail('How much is a pilot?', 'ana', 1, { subject: one, message_id: 'm' }); await x.mail('How much is a pilot?', 'ana', 2, { ...(two ? { subject: two } : {}), message_id: 'm' }); assert.equal(x.to('ana').length, n + 1, String(two)); }
+});
+
+test('43. a week they name that is already over is not ordered, and every other one is', async () => {
+  const { weekEnds } = await import('../src/pipeline.mjs'), end = (words, asked) => new Date(weekEnds('week-2', asked, '2026-12-25T06:00:00Z', words)).toISOString().slice(0, 10); assert.equal(end('this month, week-2', '2027-01-13T06:00:00Z'), '2027-01-15'); assert.equal(end('next month in week-2', '2027-01-13T06:00:00Z'), '2027-02-15');
+  for (const [words, day, placed] of [['week-2 of this month', 22, false], ['week-2 of this month', 20, true], ['week-2 of this month', 10, true], ['week-2 of next month', 20, true], ['week-2', 20, true], ['week-2', 26, true]]) { const x = await setup({ began: '2026-12-25T06:00:00Z', model: r => (r.history.some(h => h.status === 'refused') ? [say('That week is over. Which later week suits you?')] : [ORDER({ start_week: 'week-2' }), say('Your pilot is ordered for week-2 at $4,000.')]) }); await x.mail(`Please order the pilot for ${words}.`, 'ana', day); assert.equal(!!x.w.orders['pilot-l1-product-a'], placed, `${words} on day ${day}`); }
 });
