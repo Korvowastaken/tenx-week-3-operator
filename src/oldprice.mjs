@@ -48,7 +48,7 @@ export function takesOldPrice({ text, ours, product, was = null, ordering = fals
   else if (today.some(p => !p.no && (p.yes || (takes && !p.asks)))) return { live: true };
   else if (today.length && today.every(p => p.no)) return takes && told.length ? found(meant) : null;
   // No price is named, so it is the last one they saw from us.
-  if (ASKS.test(t)) return takes && !today.length ? { yes: true } : null;
+  if (ASKS.test(t) || (!named.length && !parts.some(p => p.word) && t.replace(SEND, '') !== t)) return takes && !today.length ? { yes: true } : null;
   if (!priced.length || !(takes || (ordering && !today.length))) return null;
   if (last.length) return today.length ? null : found(last);
   return YES.test(t) && priced.at(-1).text.split(/(?<=[.!?])\s+/).some(s => s.endsWith('?') && !EARLIER.test(s) && (TODAY.test(s) || /\bat (?:that|this|it)\b/i.test(s) || amounts(s).some(a => live.has(a)))) ? { live: true } : { yes: true };
