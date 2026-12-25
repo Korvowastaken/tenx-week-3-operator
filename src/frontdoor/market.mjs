@@ -292,7 +292,7 @@ export function marketServices({ client, stopped = () => false, pauseMs = 300 })
     delivery: { submitOrder: async o => { const p = await leadOf(o.who); return call('crm_submit_delivery_order', { order_id: o.order_id, lead_id: p.lead, product_id: o.product_id, client_name: p.company, request_text: o.spec, start_week: o.start_week, price_cents: cents(o.price), ...(o.approval_id ? { approval_id: o.approval_id } : {}), idempotency_key: key(o.key) }, o.gate).then(done); } },
     owner: {
       tell: (text, id) => inRoom('teamchat_post', { text: String(text).slice(0, 2000), idempotency_key: key(id) }),
-      ask: a => inRoom('teamchat_request_approval', { subject: a.args.order_id ?? a.prospect, amount: cents(a.args.price ?? 0), reason: `${a.tool} for ${a.prospect}: ${a.args.request_text ?? a.args.text ?? ''} (${a.why})`.slice(0, 1900), idempotency_key: key(`ask:${a.id}`) }),
+      ask: a => inRoom('teamchat_request_approval', { subject: a.args.order_id ?? a.prospect, amount: cents(a.args.price ?? 0), reason: (a.rule ? `One of your rules asks for your written approval here: "${a.rule}". ${a.team}: pilot of ${a.args.product_id}, start ${a.args.start_week}, at $${a.args.price}. ${a.args.request_text ?? ''} (${a.why})` : `${a.tool} for ${a.prospect}: ${a.args.request_text ?? a.args.text ?? ''} (${a.why})`).slice(0, 1900), idempotency_key: key(`ask:${a.id}`) }),
     },
     market: {
       /** The owner's own page for posts, when this market has one. A person's channel is never that. */
