@@ -20,3 +20,22 @@ export function sessionNames(home) {
   for (const s of seen.sort((a, b) => a.at - b.at)) { n[s.kind] = (n[s.kind] ?? 0) + 1; names.set(s.d, `${s.kind === 'practice' ? 'Practice' : 'Graded'} run ${n[s.kind]}`); }
   return names;
 }
+
+const read = new Map(), LOST = 8 * 3600000;
+/** How long each run took in real time, by run id: { from, to }, from the front door's own record. to is null while a run plays.
+ *  One that got no stop ended with the last thing that came in, once another run has begun or nothing has come for eight hours. */
+export function times(home, now = Date.now()) {
+  const file = path.join(home, 'frontdoor.jsonl'), size = fs.statSync(file, { throwIfNoEntry: false })?.size ?? 0; let r = read.get(home);
+  if (!r || size < r.at) read.set(home, r = { at: 0, rest: '', runs: new Map(), id: null });
+  if (size > r.at) {
+    // Only what is new is read, because this is asked for all the time.
+    const fd = fs.openSync(file, 'r'), b = Buffer.alloc(size - r.at); try { fs.readSync(fd, b, 0, b.length, r.at); } finally { fs.closeSync(fd); } r.at = size;
+    const lines = (r.rest + b.toString('latin1')).split('\n'); r.rest = lines.pop();
+    for (const l of lines) {
+      if (!l.includes('"event":"call"')) continue; let c; try { c = JSON.parse(l); } catch { continue; } const a = c.args ?? {}; if (!['start_session', 'deliver', 'stop'].includes(c.tool) || [a.run_id, a.event_id, a.stop_id].some(x => /^check-/.test(x ?? ''))) continue;
+      if (c.tool === 'start_session') { if (a.run_id !== r.id) { const was = r.runs.get(r.id); if (was && !was.to) was.to = was.last; r.id = a.run_id; } if (!r.runs.has(r.id)) r.runs.set(r.id, { from: c.at, to: null, last: c.at }); continue; }
+      const mine = r.runs.get(r.id); if (!mine || mine.to) continue; mine.last = c.at; if (c.tool === 'stop') mine.to = c.at;
+    }
+  }
+  return new Map([...r.runs].map(([id, t]) => [id, { from: t.from, to: t.to ?? (now - Date.parse(t.last) > LOST ? t.last : null) }]));
+}

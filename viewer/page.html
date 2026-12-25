@@ -41,7 +41,7 @@ button.row:hover{background:var(--raise)}.row>span:first-child{padding:5px 8px;l
 .live{display:grid;grid-template-columns:270px minmax(0,1fr) 310px;gap:24px;align-items:start;padding-bottom:40px}.side.now{padding:16px;top:12px}.now h3{margin:20px 0 6px}.now .item{padding:9px 0;border-top:1px solid var(--line)}.state{display:flex;gap:10px;align-items:center;font-size:24px;font-weight:600}.state i,.typing i{width:10px;height:10px;border-radius:10px;background:var(--c);flex:none}
 .typing{display:flex;gap:10px;align-items:center;padding:12px 0;color:var(--c)}.typing i,.state.on i{animation:beat 1.1s ease-in-out infinite alternate}@keyframes beat{from{opacity:.25}}
 .fresh{animation:fresh 2.4s var(--out) both}@keyframes fresh{from{background:color-mix(in srgb,var(--violet) 14%,transparent)}}
-.new{display:flex;flex-wrap:wrap;gap:12px;align-items:center;background:var(--lime);color:#111;border-radius:12px;padding:10px 14px;margin-bottom:16px;font-weight:500}.new button{background:#111;color:#fff;border-radius:9px;padding:8px 14px}.link{font-size:13px;color:var(--dim)}
+.new{display:flex;flex-wrap:wrap;gap:12px;align-items:center;background:var(--lime);color:#111;border-radius:12px;padding:10px 14px;margin-bottom:16px;font-weight:500}.new button{background:#111;color:#fff;border-radius:9px;padding:8px 14px}.link{font-size:13px;color:var(--dim)}.took{font-variant-numeric:tabular-nums}.took small{font-size:13px;color:var(--dim)}.took:empty{display:none}.took:empty+.link{margin-inline-start:auto}
 
 .face{width:34px;height:34px;border-radius:34px;display:grid;place-items:center;flex:none;background:color-mix(in srgb,var(--c) 22%,var(--bg));color:var(--c);font-weight:600;font-size:13px}.face svg{width:17px;height:17px;vertical-align:0}
 .sides{display:flex;justify-content:space-between;gap:16px;position:sticky;top:0;z-index:2;background:var(--bg);border-bottom:1px solid var(--line);padding:10px 0;font-weight:600;margin-top:10px}.sides span{color:var(--c)}
@@ -97,7 +97,7 @@ button.row:hover{background:var(--raise)}.row>span:first-child{padding:5px 8px;l
 </style>
 </head>
 <body>
-<header><h1>Operator run viewer</h1><nav><button id="tab-live" hidden>Live</button><button id="tab-month">All customers</button><button id="tab-customer">One customer</button><button id="tab-day">One day</button></nav><span id="link" class="link push" role="status"></span><select id="run" aria-label="Which run"></select></header>
+<header><h1>Operator run viewer</h1><nav><button id="tab-live" hidden>Live</button><button id="tab-month">All customers</button><button id="tab-customer">One customer</button><button id="tab-day">One day</button></nav><span id="took" class="took push"></span><span id="link" class="link" role="status"></span><select id="run" aria-label="Which run"></select></header>
 <main id="app"><p class="dim">Loading the run…</p></main>
 <script>
 /*DATA*/
@@ -235,11 +235,15 @@ $('#tab-month').onclick = () => go('month'); $('#tab-customer').onclick = () => 
 $('#tab-live').onclick = () => { wall = true; go('live'); };
 document.addEventListener('toggle', ev => { if (ev.target.id === 'learned' && ev.isTrusted) learned = ev.target.open; }, true);
 addEventListener('hashchange', route);
-const options = () => { const v = R?.id; $('#run').innerHTML = RUNS.map(r => `<option value="${esc(r.id)}">${esc(r.name)}${r.busy ? ' (running)' : ''}${r.grade ? `, grade ${r.grade.grade}` : ''}</option>`).join(''); if (v) { if (!RUNS.some(r => r.id === v)) $('#run').insertAdjacentHTML('afterbegin', `<option value="${esc(v)}">${esc($('#run').dataset.name ?? 'This run')} (finished)</option>`); $('#run').value = v; } $('#run').hidden = $('#run').options.length < 2; };
+/** How long this run has been playing, or took, in real time. */
+const span = (ms, exact) => { const s = Math.max(0, Math.floor(ms / 1000)), h = Math.floor(s / 3600), m = Math.floor(s / 60) % 60; return `${h ? `${h} h ` : ''}${exact || h ? `${m} min` : `${Math.max(1, Math.round(s / 60))} min`}${exact ? ` ${String(s % 60).padStart(2, '0')} s` : ''}`; };
+const elapsed = () => { const t = RUNS.find(r => r.id === R?.id)?.took ?? R?.took; $('#took').innerHTML = !t ? '' : t.to ? `<small>Took</small> ${span(Date.parse(t.to) - Date.parse(t.from))}` : `<small>Running for</small> ${span(Date.now() - Date.parse(t.from), true)}`; };
+setInterval(elapsed, 1000);
+const options = () => { elapsed(); const v = R?.id; $('#run').innerHTML = RUNS.map(r => `<option value="${esc(r.id)}">${esc(r.name)}${r.busy ? ' (running)' : ''}${r.grade ? `, grade ${r.grade.grade}` : ''}${r.took?.to ? `, ${span(Date.parse(r.took.to) - Date.parse(r.took.from))}` : ''}</option>`).join(''); if (v) { if (!RUNS.some(r => r.id === v)) $('#run').insertAdjacentHTML('afterbegin', `<option value="${esc(v)}">${esc($('#run').dataset.name ?? 'This run')} (finished)</option>`); $('#run').value = v; } $('#run').hidden = $('#run').options.length < 2; };
 /** Show another run. */
 async function pick(id, to) { opened.clear(); born.clear(); page = {}; learned = null; const r = RUNS.find(r => r.id === id); if (!r) return; $('#run').dataset.name = r.name; R = r.data ?? await get(id); if (!R) return; R.id = id; options(); if (offer?.id === id) offer = null; if (to) go(to); else if (view === 'live' && !R.now) go('month'); else draw(); }
 const get = id => fetch(`/api/run?id=${encodeURIComponent(id)}`).then(r => r.ok ? r.json() : null).catch(() => null);
-if (typeof DATA !== 'undefined') { RUNS = DATA.map((d, i) => ({ id: `${i}`, name: d.name.replace(/^(\d+)-/, (_, n) => `Local run ${+n}: `).replaceAll('-', ' '), data: d, grade: d.grade })); $('#run').dataset.name = RUNS[0].name; R = RUNS[0].data; R.id = '0'; options(); route(); }
+if (typeof DATA !== 'undefined') { RUNS = DATA.map((d, i) => ({ id: `${i}`, name: d.name.replace(/^(\d+)-/, (_, n) => `Local run ${+n}: `).replaceAll('-', ' '), data: d, grade: d.grade, took: d.took })); $('#run').dataset.name = RUNS[0].name; R = RUNS[0].data; R.id = '0'; options(); route(); }
 else {
   $('#tab-live').hidden = false; let busy = false, again = false; const link = (t, x) => { $('#link').textContent = t; };
   // One read at a time. A change that comes during a read causes one more.

@@ -33,3 +33,10 @@ test('Sim Hours sessions are named by what they are and in the order they were s
   assert.deepEqual(Object.fromEntries(sessionNames(home)), { zz: 'Practice run 1', bb: 'Graded run 1', aa: 'Practice run 2' });
   fs.writeFileSync(path.join(home, 'run-kinds.json'), '{"aa":"graded"}'); assert.equal(sessionNames(home).get('aa'), 'Graded run 2');
 });
+
+test('each run says how long it took, one that plays has no end yet, and only new lines are read', async () => {
+  const { times } = await import('../viewer/names.mjs'), home = fs.mkdtempSync(path.join(os.tmpdir(), 'took-')), f = path.join(home, 'frontdoor.jsonl'), at = m => new Date(Date.parse('2026-12-25T10:00:00Z') + m * 60000).toISOString(), now = Date.parse(at(200)), put = (m, tool, args) => fs.appendFileSync(f, `${JSON.stringify({ at: at(m), event: 'call', tool, args })}\n`);
+  assert.equal(times(home, now).size, 0); put(0, 'start_session', { run_id: 'a' }); put(3, 'deliver', { event_id: 'e1' }); assert.deepEqual(times(home, now).get('a'), { from: at(0), to: null });
+  put(4, 'start_session', { run_id: 'check-run_id' }); put(5, 'stop', { stop_id: 'check-stop_id' }); assert.equal(times(home, now).get('a').to, null, 'a contract check ends nothing'); put(60, 'stop', { stop_id: 's' }); put(61, 'stop', { stop_id: 's' }); assert.deepEqual(times(home, now).get('a'), { from: at(0), to: at(60) });
+  put(70, 'start_session', { run_id: 'b' }); put(75, 'deliver', { event_id: 'e2' }); put(90, 'start_session', { run_id: 'c' }); assert.deepEqual(times(home, now).get('b'), { from: at(70), to: at(75) }); assert.equal(times(home, now).get('c').to, null); assert.equal(times(home, Date.parse(at(90 + 9 * 60))).get('c').to, at(90)); assert.deepEqual(times(path.join(home, 'nothing'), now), new Map());
+});
