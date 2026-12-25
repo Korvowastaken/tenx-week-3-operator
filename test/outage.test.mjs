@@ -159,3 +159,12 @@ test('8. a message on its way when the stop comes does not go out, and goes out 
   await desk.call('stop', { stop_id: 's' }); release(); await new Promise(ok => setTimeout(ok, 100)); assert.equal(sent.length, 0);
   await desk.call('deliver', { event_id: 'e2', kind: 'owner.resume', virtual_now: '2026-01-05T10:00:00+00:00', payload: {} }); await until(() => sent.length === 1); await new Promise(ok => setTimeout(ok, 100)); assert.equal(sent.length, 1);
 });
+
+test('a market that was restarted and forgot our session is joined again, once, and nothing is lost or sent twice', async () => {
+  const { worldClient } = await import('../src/frontdoor/world.mjs'); let live = 's1', next = 1; const done = [], hellos = [];
+  const fetchImpl = async (_, o) => { const m = JSON.parse(o.body), sid = o.headers['mcp-session-id'], reply = (status, result, h = {}) => new Response(result === null ? '' : JSON.stringify({ jsonrpc: '2.0', id: m.id, result }), { status, headers: { 'content-type': 'application/json', ...h } });
+    if (m.method === 'initialize') { live = `s${next++}`; hellos.push(live); return reply(200, { protocolVersion: '2025-06-18' }, { 'mcp-session-id': live }); }
+    if (sid !== live) return reply(404, null); if (m.method === 'tools/call') { done.push(m.params.arguments.n); return reply(200, { structuredContent: { n: m.params.arguments.n } }); } return reply(202, null); };
+  const c = await worldClient({ url: 'http://x', fetchImpl }).connect(); await c.call('t', { n: 1 }); live = 'gone';
+  assert.deepEqual((await Promise.all([2, 3, 4].map(n => c.call('t', { n })))).map(r => r.n), [2, 3, 4]); assert.deepEqual(done.sort(), [1, 2, 3, 4]); assert.equal(hellos.length, 2);
+});

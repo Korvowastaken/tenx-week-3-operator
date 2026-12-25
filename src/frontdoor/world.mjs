@@ -31,11 +31,15 @@ const unwrap = r => {
 };
 
 export function worldClient({ url, token, fetchImpl = fetch, timeoutMs = 30000 }) {
-  let session = null, protocol = null, n = 0;
-  async function rpc(method, params, note = false, limit = timeoutMs) {
+  let session = null, protocol = null, n = 0, joining = null;
+  const hello = async () => { session = null; protocol = null; const r = await rpc('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'operator-agent', version: '0.1.0' } }); protocol = r.protocolVersion; await rpc('notifications/initialized', {}, true); };
+  async function rpc(method, params, note = false, limit = timeoutMs, again = false) {
+    const mine = session;
     const lost = e => { throw failure(`world ${method}: ${e.message}`, { outage: true, undone: NEVER_LEFT.has(e.cause?.code) }); };
     const r = await fetchImpl(url, { method: 'POST', signal: AbortSignal.timeout(limit), body: JSON.stringify({ jsonrpc: '2.0', method, params, ...(note ? {} : { id: ++n }) }),
       headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream', ...(token ? { authorization: `Bearer ${token}` } : {}), ...(session ? { 'mcp-session-id': session } : {}), ...(protocol ? { 'mcp-protocol-version': protocol } : {}) } }).catch(lost);
+    // A server that was restarted no longer knows our session and has done nothing. We join again, once for all who wait, and ask again.
+    if (r.status === 404 && mine && !again && method !== 'initialize') { await r.text().catch(() => {}); if (session === mine || joining) await (joining ??= hello().finally(() => { joining = null; })); return rpc(method, params, note, limit, true); }
     session = r.headers.get('mcp-session-id') || session;
     if (!r.ok) throw failure(`world ${method}: HTTP ${r.status}`, byStatus(r.status));
     if (note) return null;
@@ -45,7 +49,7 @@ export function worldClient({ url, token, fetchImpl = fetch, timeoutMs = 30000 }
     return msg.result;
   }
   return {
-    async connect() { const r = await rpc('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'operator-agent', version: '0.1.0' } }); protocol = r.protocolVersion; await rpc('notifications/initialized', {}, true); return this; },
+    async connect() { await hello(); return this; },
     async tools() { const all = []; let cursor; do { const r = await rpc('tools/list', cursor ? { cursor } : {}); all.push(...r.tools); cursor = r.nextCursor; } while (cursor); return all; },
     call: async (name, args, { limitMs } = {}) => unwrap(await rpc('tools/call', { name, arguments: args }, false, limitMs)),
   };
