@@ -435,7 +435,7 @@ export function createOperator({ store, registry, services, model, check = null,
     // The reader may copy only the half that forbids, so the whole sentence is looked at.
 const asks = t => /\bapprov\w*|\bsign[ -]?off\b|\bpermission\b/i.test(t) && /\b(?:without|unless|until|require\w*|need\w*|first|before)\b/i.test(t);
     // "No pilots in week-3 and discounts require my approval" are two rules, and the first is a plain no.
-    const clauses = t => t.split(/,?\s+(?:and|but)\s+(?=[^,.;]*\b(?:requires?|needs?|comes?|goes)\b)|[;]\s*/i), whole = seen.rule && rules.flatMap(r => r.split(/(?<=[.;!?])\s+|\n+/)).flatMap(clauses).find(l => flat(l).includes(flat(seen.rule))), said = seen.rule ? (whole ? [whole] : clauses(seen.rule)) : [];
+    const clauses = t => t.split(/,?\s+(?:and|but)\s+(?=[^,.;]*\b(?:requires?|needs?|comes?|goes)\b)|(?<=\b(?:week|month|date|day)s?[^,.;]{0,12}),?\s+(?:and|but)\s+(?=no\b)|[;]\s*/i), whole = seen.rule && rules.flatMap(r => r.split(/(?<=[.;!?])\s+|\n+/)).flatMap(clauses).find(l => flat(l).includes(flat(seen.rule))), said = seen.rule ? (whole ? [whole] : clauses(seen.rule)) : [];
     if (said.some(asks) && !said.some(c => !asks(c) && /\b(?:no|not|never|none|neither|cannot|can't|don't|closed|blackout|freeze|frozen)\b/i.test(c))) seen = { ...seen, rule: '', approval: seen.approval || seen.rule };
     if (stands(seen.rule) && decided && flat(decided).includes(flat(seen.rule))) return { refuse: `${ONLY}"${decided}"` };
     const then = store.kv(`rules_at:${a.key}`), since = then && rules.filter(r => !then.includes(r)), newer = !!since?.length && quoted(seen.rule, since, 0.5) && !quoted(seen.rule, then);
