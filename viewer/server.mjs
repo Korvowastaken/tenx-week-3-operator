@@ -6,7 +6,7 @@ import http from 'node:http';
 import path from 'node:path';
 import zlib from 'node:zlib';
 import { load, peek, story } from './story.mjs';
-import { sessionNames } from './names.mjs';
+import { grades, sessionNames } from './names.mjs';
 const ROOT = path.join(import.meta.dirname, '..');
 const json = f => { try { return JSON.parse(fs.readFileSync(f, 'utf8')); } catch { return null; } }, dirs = d => { try { return fs.readdirSync(d); } catch { return []; } };
 const alive = pid => { try { process.kill(pid, 0); return true; } catch { return false; } };
@@ -16,8 +16,8 @@ export function startViewer({ port = 8791, host = '127.0.0.1', home = path.resol
   const clients = new Set(), runs = new Map(); let list = '[]';
   /** Every run that exists now, by an id of our own making, so no request can name a file. */
   function find() {
-    const found = [], names = sessionNames(home);
-    for (const d of dirs(path.join(home, 'sessions'))) { const dir = path.join(home, 'sessions', d), db = path.join(dir, 'operator.db'); if (d.startsWith('check-') || !fs.existsSync(db)) continue; found.push({ id: `session-${d}`, name: d.startsWith('rehearsal-') ? `Rehearsal ${d.slice(10)}` : names.get(d) ?? `Sim Hours: ${d}`, kind: 'live', dir, at: fs.statSync(path.join(dir, 'session.json'), { throwIfNoEntry: false })?.mtime.toISOString() ?? '' }); }
+    const found = [], names = sessionNames(home), marks = grades(home);
+    for (const d of dirs(path.join(home, 'sessions'))) { const dir = path.join(home, 'sessions', d), db = path.join(dir, 'operator.db'); if (d.startsWith('check-') || !fs.existsSync(db)) continue; found.push({ id: `session-${d}`, name: d.startsWith('rehearsal-') ? `Rehearsal ${d.slice(10)}` : names.get(d) ?? `Sim Hours: ${d}`, grade: names.has(d) ? marks[d] ?? null : undefined, kind: 'live', dir, at: fs.statSync(path.join(dir, 'session.json'), { throwIfNoEntry: false })?.mtime.toISOString() ?? '' }); }
     for (const f of dirs(path.join(home, 'watch'))) { const note = path.join(home, 'watch', f), w = json(note); if (w && !alive(w.pid)) { fs.rmSync(note, { force: true }); continue; } if (w && !found.some(r => r.dir === w.dir) && fs.existsSync(path.join(w.dir, 'operator.db'))) found.push({ id: `practice-${w.pid}`, name: w.name, kind: 'live', dir: w.dir, at: w.started }); }
     found.sort((a, b) => b.at.localeCompare(a.at));
     for (const d of dirs(recorded).sort().reverse()) if (fs.existsSync(path.join(recorded, d, 'summary.json'))) found.push({ id: `recorded-${d}`, name: `Local run ${parseInt(d, 10) || ''}: ${words(d)}`, kind: 'recorded', dir: path.join(recorded, d), at: '' });
@@ -33,9 +33,9 @@ export function startViewer({ port = 8791, host = '127.0.0.1', home = path.resol
     for (const f of found) {
       const r = runs.get(f.id) ?? runs.set(f.id, { ...f, v: '', changed: 0 }).get(f.id); if (f.kind === 'recorded') continue;
       // The file is opened again each time a session was replaced by a new one of the same name.
-      try { const ino = fs.statSync(path.join(f.dir, 'operator.db')).ino; if (r.ino !== ino) { r.db?.close(); r.db = peek(f.dir); r.ino = ino; } const v = r.db.version(); if (v !== r.v) { r.v = v; r.body = null; r.changed = Date.now(); tell('changed', { id: f.id }); } } catch { r.db = null; r.ino = null; }
+      try { const ino = fs.statSync(path.join(f.dir, 'operator.db')).ino; if (r.ino !== ino) { r.db?.close(); r.db = peek(f.dir); r.ino = ino; } const v = r.db.version(); if (v !== r.v) { r.v = v; r.body = null; r.changed = Date.now(); r.over = !!r.db.kv('killed'); tell('changed', { id: f.id }); } } catch { r.db = null; r.ino = null; }
     }
-    const now = JSON.stringify(found.map(({ id, name, kind }) => ({ id, name, kind, busy: kind === 'live' && (id.startsWith('practice-') || Date.now() - runs.get(id).changed < 120000 && runs.get(id).seen > 1) })));
+    const now = JSON.stringify(found.map(({ id, name, kind, grade }) => ({ id, name, kind, grade, busy: kind === 'live' && !grade && !(runs.get(id).over && !id.startsWith('practice-')) && (id.startsWith('practice-') || Date.now() - runs.get(id).changed < 120000 && runs.get(id).seen > 1) })));
     for (const r of runs.values()) r.seen = (r.seen || 0) + 1;
     if (now !== list) { list = now; tell('runs', JSON.parse(list)); }
   }

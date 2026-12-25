@@ -4,6 +4,9 @@ import path from 'node:path';
 const json = f => { try { return JSON.parse(fs.readFileSync(f, 'utf8')); } catch { return null; } };
 const REHEARSES = /^\s*rehears|\bpractice (?:pass|run|market|rehearsal)\b/i, starts = new Map();
 
+/** The grades Sim Hours gave, by run id, from var/run-grades.json: { "<run id>": { grade, parts: [[name, percent]], lost: [text] } }. */
+export const grades = home => json(path.join(home, 'run-grades.json')) ?? {};
+
 /** Session folder -> name. The start of a run says whether it is a practice; var/run-kinds.json ({ "<run id>": "practice" or "graded" }) wins over that. */
 export function sessionNames(home) {
   const root = path.join(home, 'sessions'), set = json(path.join(home, 'run-kinds.json')) ?? {}, seen = [];
