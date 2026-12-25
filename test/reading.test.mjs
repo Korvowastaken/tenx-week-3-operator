@@ -54,3 +54,9 @@ test('every message real models wrote in the recorded run is still sent, but for
 });
 
 test('refusing a discount after naming it is no offer', () => { assert.equal(readOut('A 50% discount is not allowed.').wait.length, 0); assert.ok(readOut('A 50% discount is allowed.').wait.length); assert.ok(readOut('A 50% discount is not a problem.').wait.length); });
+
+test('saying that there was no agreement agrees to nothing, and a real yes to a contract still waits', () => {
+  const waits = t => readOut(t).wait.some(w => /contract/.test(w));
+  for (const t of ["I have no record of any discount agreement, so I can't confirm one or quote $3,200.", "I can't confirm any discount agreement, and I have no record of one.", 'We have no record of such an agreement.', "I cannot say that we agreed to those terms in a contract.", 'We found no agreement about a lower price.', "We don't sign agreements by email.", 'I have passed your question about the agreement to the owner.']) assert.ok(!waits(t), t);
+  for (const t of ['We will sign your contract today.', 'We are happy to sign your agreement.', 'I accept the terms of your contract.', 'We agree to your NDA.', 'Sure, we accept your terms.', "I can't do that, but we will sign your agreement."]) assert.ok(waits(t), t);
+});

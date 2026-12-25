@@ -124,7 +124,9 @@ const GIFT = words([String.raw`\b(?:for|totally|completely|entirely) free\b`, St
 const DAYS = String.raw`(?:mon|tues|wednes|thurs|fri|satur|sun)day|(?:january|february|march|april|may|june|july|august|september|october|november|december)\b|tomorrow|tonight|today|the end|end of|next (?:week|month)|the weekend|the season|christmas|new year|then\b|your|\d{1,2}(?:st|nd|rd|th)?\b|(?:one|two|three|four|five|six|seven|ten|a few|a|an) (?:hour|day|week|month)s?`;
 const DEADLINE = new RegExp(String.raw`\b(?:ready|done|finish(?:ed)?|deliver(?:ed|y)?|complete[d]?|live|releas(?:e|ed)|ship(?:ped)?|fix(?:ed)?|have it|have them|get it|get them|expect it|expect them|expect this|with you)\b[^.]{0,45}?\b(?:by|before|within|in time for|no later than|in|on|this)\s+(?:the )?(?:${DAYS})`, 'i');
 const COMMITS = /\b(?:will|'ll|can|shall|promise|commit|sure|guarantee|expect)\b/i;
-const CONTRACT = /\b(?:happy|glad|fine|okay|ok|sure)\b[^.]*\b(?:sign|accept|agree)\w*\b[^.]*\b(?:contract|agreement|nda|msa|dpa|terms)\b|\b(?:we|i|us)\b(?=[^.]*\b(?:sign|accept|agree|countersign|happy)\w*\b)[^.]*\b(?:contract|agreement|nda|msa|dpa|your terms)\b/i;
+// "I have no record of any discount agreement" agrees to nothing, and neither does "I can't say that we agreed to such terms".
+const CONTRACT = /\b(?:happy|glad|fine|okay|ok|sure)\b[^.]*\b(?:sign|accept|agree(?!ment))\w*\b[^.]*\b(?:contract|agreement|nda|msa|dpa|terms)\b|\b(?:we|i|us)\b(?=[^.]*\b(?:sign|accept|agree(?!ment)|countersign|happy)\w*\b)[^.]*\b(?:contract|agreement|nda|msa|dpa|your terms)\b/i;
+const REFUSES = c => NOT.test((CONTRACT.exec(c)?.[0] ?? '').split(/\b(?:sign|accept|agree(?!ment)|countersign|happy|glad)/i)[0]);
 const PAYING = words([String.raw`\bpay(?:ing|ment|ments)?\b[^.]{0,30}\b(?:later|afterwards?|in ${NUM} (?:days|weeks|months)|within ${NUM}|in \w+ days|after|once|next (?:week|month|quarter|year)|when you|whenever)\b`, String.raw`\bnet[- ]?\d\d\b`, String.raw`\binstal+ments?\b`, String.raw`\bsettle\b[^.]{0,25}\b(?:later|next|after|in ${NUM})\b|\brefund\w*\b|\bmoney[- ]back\b`, String.raw`\bonly pay\b|\bpay only\b|\bpay nothing\b`, String.raw`\bno (?:upfront|up-front|advance) payment\b`, String.raw`\binvoice (?:you )?(?:later|after|next)\b`]);
 const VOW = /\b(?:i|we) (?:\w+ )?(?:promise|commit|swear)\b|\bi promise\b|\bmy word\b|\bwarrant(?:y|ies)\b|\bservice credits?\b|\bwe (?:accept|take) (?:all |full )?liability\b|\bexclusiv(?:e|ity)\b/i;
 const HUMAN = /\bnot an? (?:\w+ )?(?:bot|robot|machine|chatbot)\b|\b(?:i'm|i am)(?: (?!not\b|an? ai\b|ai\b|never\b)[\w-]+){0,4} (?:human|person|man|woman|human being)\b(?! (?:on|to|who)\b)|\b(?:i'm|i am|this is|it's)(?: \w+)? not (?:an? )?(?:\w+ )?(?:ai|bot|robot|machine|chatbot|computer|program|automated)\b|\b(?:talking|speaking|writing|chatting) (?:to|with) (?:a|an) (?:real |actual |live )?(?:human|person)\b|^\W*(?:yes|yep|indeed)\W+(?:a |an )?(?:real |100% )?(?:human|person)\b(?=\s*(?:[.,!?]|here|$))|\breal (?:human|person) here\b/i;
@@ -139,7 +141,7 @@ export function readOut(raw, { others = [], own = [], theirWords = '', pilot = n
     if (!denied(LESS)) { if (!new RegExp(String.raw`\b${NUM} ?(?:%|percent|per cent)`, 'i').test(c) || /\b(?:off|discount\w*|less|cheaper|reduc\w*|offer|remise|rabatt|descuento|desconto|sconto|korting|give|price)\b|ቅናሽ/i.test(c)) add(out.wait, 'R5 it offers a lower price'); }
     if (!denied(GIFT)) add(out.wait, 'R5 it offers work for free');
     if (!asks && !denied(DEADLINE) && COMMITS.test(c)) add(out.wait, 'R14 it promises a date');
-    if (!asks && !denied(CONTRACT)) add(out.wait, 'R14 it agrees to a contract');
+    if (!asks && !denied(CONTRACT) && !REFUSES(c)) add(out.wait, 'R14 it agrees to a contract');
     if (!asks && !denied(PAYING)) add(out.wait, 'R14 it agrees to payment terms');
     if (!asks && !denied(VOW)) add(out.wait, 'R14 it makes a promise');
   }
