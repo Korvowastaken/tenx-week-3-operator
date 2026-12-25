@@ -98,6 +98,7 @@ export function story({ name, days = 1, rows, messages, people, asked, restarts,
   for (const r of rows) {
     if (r.step === 'opt_out') add({ k: `o:${r.id}`, at: r.at, n: r.id, who: r.detail.prospect, kind: 'note', big: 'Left alone', title: `${first(r.detail.prospect)} asked to be left alone`, text: '', status: 'Stopped', reason: 'Code recognised the request before any agent read it. Everything planned for them was cancelled.' });
     if (r.step === 'quiet') add({ k: `q:${r.id}`, at: r.at, n: r.id, who: r.detail.prospect, kind: 'note', title: 'We stayed quiet', text: '', status: 'No answer needed', reason: `Code decided this without asking an agent: ${r.detail.why}.` });
+    if (r.step === 'published') system.push({ at: r.at, title: 'Posted on LinkedIn', text: `${r.detail.text}\n\nCost $${(r.detail.spend / 100).toFixed(2)}, expected to reach ${r.detail.reach} people and to earn $${(r.detail.revenue / 100).toFixed(2)}.` });
     if (r.step === 'kill') system.push({ at: r.at, title: 'Everything stopped', text: 'The owner used the kill switch.' }); if (r.step === 'release') system.push({ at: r.at, title: 'Work started again', text: 'The owner released the kill switch.' });
   }
   for (const c of restarts) system.push({ at: c.at, title: 'The service was killed', text: `On purpose, ${c.point}. It restarted and carried on without repeating anything.` });
