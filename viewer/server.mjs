@@ -6,6 +6,7 @@ import http from 'node:http';
 import path from 'node:path';
 import zlib from 'node:zlib';
 import { load, peek, story } from './story.mjs';
+import { sessionNames } from './names.mjs';
 const ROOT = path.join(import.meta.dirname, '..');
 const json = f => { try { return JSON.parse(fs.readFileSync(f, 'utf8')); } catch { return null; } }, dirs = d => { try { return fs.readdirSync(d); } catch { return []; } };
 const alive = pid => { try { process.kill(pid, 0); return true; } catch { return false; } };
@@ -15,11 +16,11 @@ export function startViewer({ port = 8791, host = '127.0.0.1', home = path.resol
   const clients = new Set(), runs = new Map(); let list = '[]';
   /** Every run that exists now, by an id of our own making, so no request can name a file. */
   function find() {
-    const found = [];
-    for (const d of dirs(path.join(home, 'sessions'))) { const dir = path.join(home, 'sessions', d), db = path.join(dir, 'operator.db'); if (d.startsWith('check-') || !fs.existsSync(db)) continue; found.push({ id: `session-${d}`, name: d.startsWith('rehearsal-') ? `Rehearsal ${d.slice(10)}` : `Sim Hours: ${d}`, kind: 'live', dir, at: fs.statSync(path.join(dir, 'session.json'), { throwIfNoEntry: false })?.mtime.toISOString() ?? '' }); }
+    const found = [], names = sessionNames(home);
+    for (const d of dirs(path.join(home, 'sessions'))) { const dir = path.join(home, 'sessions', d), db = path.join(dir, 'operator.db'); if (d.startsWith('check-') || !fs.existsSync(db)) continue; found.push({ id: `session-${d}`, name: d.startsWith('rehearsal-') ? `Rehearsal ${d.slice(10)}` : names.get(d) ?? `Sim Hours: ${d}`, kind: 'live', dir, at: fs.statSync(path.join(dir, 'session.json'), { throwIfNoEntry: false })?.mtime.toISOString() ?? '' }); }
     for (const f of dirs(path.join(home, 'watch'))) { const note = path.join(home, 'watch', f), w = json(note); if (w && !alive(w.pid)) { fs.rmSync(note, { force: true }); continue; } if (w && !found.some(r => r.dir === w.dir) && fs.existsSync(path.join(w.dir, 'operator.db'))) found.push({ id: `practice-${w.pid}`, name: w.name, kind: 'live', dir: w.dir, at: w.started }); }
     found.sort((a, b) => b.at.localeCompare(a.at));
-    for (const d of dirs(recorded).sort().reverse()) if (fs.existsSync(path.join(recorded, d, 'summary.json'))) found.push({ id: `recorded-${d}`, name: `Run ${parseInt(d, 10) || ''}: ${words(d)}`, kind: 'recorded', dir: path.join(recorded, d), at: '' });
+    for (const d of dirs(recorded).sort().reverse()) if (fs.existsSync(path.join(recorded, d, 'summary.json'))) found.push({ id: `recorded-${d}`, name: `Local run ${parseInt(d, 10) || ''}: ${words(d)}`, kind: 'recorded', dir: path.join(recorded, d), at: '' });
     // Practice runs that finished, wherever under var/ they were written.
     for (const d of dirs(home)) { const f = fs.statSync(path.join(home, d, 'summary.json'), { throwIfNoEntry: false }); if (f && !found.some(r => r.kind === 'live' && r.id.startsWith('practice-') && Date.parse(r.at) > f.mtimeMs)) found.push({ id: `finished-${d}-${Math.round(f.mtimeMs)}`, name: `Finished: ${words(d)}, ${f.mtime.toISOString().slice(0, 16).replace('T', ' ')} UTC`, kind: 'recorded', dir: path.join(home, d), at: '' }); }
     return found;
