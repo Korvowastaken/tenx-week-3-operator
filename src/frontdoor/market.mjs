@@ -72,9 +72,20 @@ const UP = /\b(?:rais\w+|increas\w+|up|higher|rises?|more)\b/i, DOWN = /\b(?:low
 const DAYS = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'], MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
 /** The later day from which words say a change counts, or null for now. A bare day number in a field delays nothing: markets fill it loosely. */
 const SOME = /\b(?:compan(?:y|ies)|teams?|accounts?|customers?|clients?|firms?|organi[sz]ations?)\s+(?:with|over|under|larger|smaller|bigger|below|above|that|which|who)\b|\b\d+\s*(?:\+|or more|or fewer)?\s*(?:people|employees|seats|engineers|staff)\b|\b(?:regulated|payment|healthcare|health|government|public|enterprise|large|small|existing|returning|startup)\s+(?:compan(?:y|ies)|teams?|customers?|clients?|accounts?|firms?)\b/i, ALL = /\b(?:all|every|any|everyone|everybody)\b/i;
+/** The day in a sentence about a price that names one without "from": "goes to $4,500 tomorrow", "on Monday the price rises", "will be $5,000 next month". What is told as past delays nothing. */
+function bareDay(text, t, midnight) {
+  const DAY = 86400000, COUNT = { a: 1, an: 1, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6 };
+  for (const part of text.split(/(?<=[.!?;])\s+|\n/)) {
+    if (!/\$\s?\d|\b\d+ ?(?:cents|usd|dollars?)\b/i.test(part) || /\b(?:was|were|agreed|decided|said|told|last|since|met|spoke|announced|yesterday|ago|by|until|before)\b/i.test(part)) continue;
+    const m = new RegExp(`\\b(tomorrow)\\b|\\b(next week)\\b|\\b(next month)\\b|\\b(?:on|this|next|coming) (${DAYS.join('|')})\\b|\\bin (an?|one|two|three|four|five|six|\\d{1,2}) (day|week|month)s?\\b`, 'i').exec(part); if (!m) continue;
+    const d = new Date(t), wd = n => midnight + ((n - d.getUTCDay() + 7) % 7 || 7) * DAY, n = m[5] && (COUNT[m[5].toLowerCase()] ?? Number(m[5])), month = k => Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + k, 1);
+    return new Date(m[1] ? midnight + DAY : m[2] ? wd(1) : m[3] ? month(1) : m[4] ? wd(DAYS.indexOf(m[4].toLowerCase())) : /month/i.test(m[6]) ? Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + n, d.getUTCDate()) : midnight + n * (/week/i.test(m[6]) ? 7 : 1) * DAY).toISOString();
+  }
+  return null;
+}
 function startsLater(text, now, began) {
   if (!now || SOON.test(text)) return null; const t = Date.parse(now), midnight = Date.parse(`${new Date(t).toISOString().slice(0, 10)}T00:00:00Z`), DAY = 86400000;
-  const m = new RegExp(`\\b(?:from|start(?:s|ing)?|effective|as of|beginning|in force)\\s+(?:from\\s+|on\\s+|in\\s+)?(?:(day|week)\\s+(\\d+)|(\\d{4}-\\d\\d-\\d\\d)|(tomorrow)|(next week)|(?:next\\s+)?(${DAYS.join('|')})|(${MONTHS.join('|')})[a-z]*\\.?\\s+(\\d{1,2})|(\\d{1,2})(?:st|nd|rd|th)?\\s+(?:of\\s+)?(${MONTHS.join('|')})[a-z]*)\\b`, 'i').exec(text); if (!m) return null;
+  const m = new RegExp(`\\b(?:from|start(?:s|ing)?|effective|as of|beginning|in force)\\s+(?:from\\s+|on\\s+|in\\s+)?(?:(day|week)\\s+(\\d+)|(\\d{4}-\\d\\d-\\d\\d)|(tomorrow)|(next week)|(?:next\\s+)?(${DAYS.join('|')})|(${MONTHS.join('|')})[a-z]*\\.?\\s+(\\d{1,2})|(\\d{1,2})(?:st|nd|rd|th)?\\s+(?:of\\s+)?(${MONTHS.join('|')})[a-z]*)\\b`, 'i').exec(text); if (!m) return bareDay(text, t, midnight);
   const date = (mon, d) => { const y = new Date(t).getUTCFullYear(), i = MONTHS.indexOf(mon.toLowerCase()), at = Date.UTC(y, i, Number(d)); return at < midnight - 180 * DAY ? Date.UTC(y + 1, i, Number(d)) : at; }, wd = d => midnight + ((d - new Date(t).getUTCDay() + 7) % 7 || 7) * DAY;
   const today = Math.floor((t - Date.parse(began ?? now)) / DAY), n = m[1] && (/week/i.test(m[1]) ? (m[2] - 1) * 7 : Number(m[2]));
   // Days may be counted from 0 or from 1, so the very next number is not later.
@@ -248,7 +259,7 @@ export function marketServices({ client, stopped = () => false, pauseMs = 300 })
     if (book && !fresh) return book;
     const [view, { leads }, { channels }] = await Promise.all([call('view'), call('crm_list_leads'), call('world_channel_list')]), all = {};
     for (const p of view.personas ?? []) {
-      const [name, rest = ''] = String(p.display_name).split(/\s+[·|]\s+/), lead = leads.find(l => rest.toLowerCase().includes(l.company.toLowerCase())) ?? leads.find(l => p.id.startsWith(`${l.lead_id}_`));
+      const [name, rest = ''] = String(p.display_name).split(/\s+[·|]\s+/), lead = leads.filter(l => rest.toLowerCase().includes(l.company.toLowerCase())).sort((a, b) => b.company.length - a.company.length)[0] ?? leads.find(l => p.id.startsWith(`${l.lead_id}_`));
       all[p.id] = { id: p.id, name: name.trim(), title: rest.split(',')[0].trim(), role: p.role ?? '', lead: lead?.lead_id ?? null, company: lead?.company ?? null, size: lead?.size ?? null, asks: p.suggested_questions ?? [], channels: channels.filter(c => c.owner === `person:${p.id}`) };
     }
     const owners = Object.values(all).filter(ownSide);
@@ -295,7 +306,7 @@ export function marketServices({ client, stopped = () => false, pauseMs = 300 })
       // The second request for one order has a key of its own, and says what the first got and why this one is an exception.
       ask: async a => {
         const { lead } = await leadOf(a.prospect);
-        const reason = (a.again ? `Please decide this one yourself. It is an exception under your own rule: "${a.rule}". ${a.team}: order ${a.args.order_id}, pilot of ${a.args.product_id}, start ${a.args.start_week}, at $${a.args.price}. ${a.args.request_text ?? ''} ${a.again} got only the general answer about orders that do not need you. Do you approve this order in writing?` : a.rule ? `One of your rules asks for your written approval here: "${a.rule}". ${a.team}: pilot of ${a.args.product_id}, start ${a.args.start_week}, at $${a.args.price}. ${a.args.request_text ?? ''} (${a.why})` : `${a.tool} for ${a.prospect}: ${a.args.request_text ?? a.args.text ?? ''} (${a.why})`).slice(0, 1900);
+        const reason = (a.again ? `Please decide this one yourself. It is an exception under your own rule: "${a.rule}". ${a.team}: order ${a.args.order_id}, pilot of ${a.args.product_id}, start ${a.args.start_week}, at $${a.args.price}. ${a.args.request_text ?? ''} ${a.again} got only the general answer about orders that do not need you. Do you approve this order in writing?` : a.rule ? `One of your rules asks for your written approval here: "${a.rule}". ${a.team}: order ${a.args.order_id}, pilot of ${a.args.product_id}, start ${a.args.start_week}, at $${a.args.price}. ${a.args.request_text ?? ''} (${a.why})` : `${a.tool} for ${a.prospect}: ${a.args.request_text ?? a.args.text ?? ''} (${a.why})`).slice(0, 1900);
         const approval = await inRoom('teamchat_request_approval', {
           subject: lead, amount: cents(a.args.price ?? 0), reason, idempotency_key: key(`ask:${a.id}${a.again ? ':again' : ''}`),
         });
