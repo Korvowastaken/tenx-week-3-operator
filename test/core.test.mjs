@@ -152,6 +152,16 @@ test('a second product and a new agent work from their entries alone; a bad entr
   s.edit('products/delivery-harness.yaml', 'per_change: 480', 'per_change: free'); assert.throws(() => openRegistry(s.dir).product(P), /not valid/);
 });
 
+test('an event goes to the agent whose record names it, also to one that was only just added', async () => {
+  const s = setup({ model: r => (r.agent === 'support' ? say('We will look at it today.') : []) }), r = openRegistry(s.dir);
+  assert.deepEqual(['prospect.found', 'reply', 'followup.due', 'pilot.signed', 'order.updated'].map(e => r.agentFor(e)), ['research', 'conversation', 'outreach', 'pilot', 'pilot']);
+  for (const e of ['prospect.found', 'reply', 'followup.due', 'pilot.signed', 'order.updated']) assert.equal(r.agentFor(e, true), 'account');
+  assert.equal(r.agentFor('change.failed'), null);
+  s.op.receive({ id: 'c0', type: 'change.failed', prospect: 'x', product: P }); await s.op.tick(); assert.equal(s.w.sent.length, 0);
+  fs.writeFileSync(path.join(s.dir, 'agents/broken.yaml'), 'id: broken\ntriggers: [change.failed]\n');
+  fs.writeFileSync(path.join(s.dir, 'agents/support.yaml'), 'id: support\nversion: 1\nextends: base\nrole: Helps pilots.\ntools: { send_message: act }\ncontext: { sources: [rules, offer] }\ntriggers: [change.failed]\n');
+  s.op.receive({ id: 'c1', type: 'change.failed', prospect: 'x', product: P }); await s.op.tick(); assert.equal(s.w.sent.length, 1);
+});
 test('a message that carries its own price is held to the live price too, with or without a currency', async () => {
   const s = setup({ model: () => say('It is EUR 480 per change.', { price: 480 }) });
   s.op.receive({ id: 'r1', type: 'reply', prospect: 'ines', text: 'Price?', product: P }); await s.op.tick(); const [a] = s.op.pending();

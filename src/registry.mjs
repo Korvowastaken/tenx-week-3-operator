@@ -40,7 +40,9 @@ export function openRegistry(root) {
   }
   const owner = () => check(Owner, read('owner', 'owner'), 'owner');
   const product = name => check(Product, read('products', name), `product ${name}`);
-  return { agent, owner, product, agents: () => list('agents').map(agent).filter(a => !a.abstract), products: () => list('products').map(product).filter(p => p.status === 'live') };
+  /** Whose record names this event. In a market with a CRM that is an agent that reads the market. An entry that is not valid gets no work and stops nobody else's. */
+  const agentFor = (event, market = false) => { for (const name of list('agents')) { let a; try { a = agent(name); } catch { continue; } if (!a.abstract && a.triggers.includes(event) && a.context.sources.includes('market') === market) return a.id; } return null; };
+  return { agent, agentFor, owner, product, agents: () => list('agents').map(agent).filter(a => !a.abstract), products: () => list('products').map(product).filter(p => p.status === 'live') };
 }
 if (import.meta.url === `file://${process.argv[1]}`) {
   const r = openRegistry(path.join(import.meta.dirname, '..', 'registry'));

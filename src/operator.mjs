@@ -11,7 +11,6 @@ import { AUTHORITY, bookedSlots, elsewhere, ofLead, openSlots, pipeline, standin
 import { takesOldPrice } from './oldprice.mjs';
 import { account, cannotMeet, news, person } from './stages.mjs';
 
-const TRIGGER = { reply: 'conversation', 'prospect.found': 'research', 'followup.due': 'outreach', 'pilot.signed': 'pilot', 'order.updated': 'pilot' };
 // What a model may put in an action. Anything else, such as a source or an approval flag, is dropped before the policy sees it.
 export const FIELDS = { send_message: ['text', 'template', 'claims', 'price', 'discount_pct'], send_quote: ['text', 'item', 'price', 'discount_pct', 'claims'], book_call: ['slot'], remember: ['key', 'value'], promise: ['id', 'text'], set_stage: ['stage', 'reason'], order_pilot: ['product_id', 'start_week', 'request_text', 'approval_reason'], hand_over: ['reason'],
   leave_alone: [], submit_order: ['pilot', 'change', 'spec'], assign_task: ['agent', 'kind', 'prospect', 'product', 'step'], report_to_owner: ['text'], order_report: ['buys', 'against', 'rule', 'approval'], report: ['stop', 'offer', 'promise', 'person', 'others', 'claim'], forecast: ['measure', 'value', 'by', 'why'] };
@@ -220,7 +219,7 @@ export function createOperator({ store, registry, services, model, check = null,
         }
       }
       if (type === 'pilot.signed') memory.write({ scope: 'work', subject: prospect, key: 'pilot', value: 'signed', source: `event ${id}`, at }), rest.pilot_id && memory.write({ scope: 'work', subject: prospect, key: 'pilot_id', value: rest.pilot_id, source: `event ${id}`, at }), stage('pilot');
-      const agent = TRIGGER[type] && market() ? 'account' : TRIGGER[type]; if (!agent) return { recorded: true };
+      const agent = registry.agentFor(type, !!market()); if (!agent) return { recorded: true };
       addTask({ id: `${type}:${id}`, agent, kind: type === 'followup.due' ? 'followup' : type === 'prospect.found' && market() ? 'first-message' : type, prospect, input: { trigger: `${type} ${id}`, product: product ?? memory.now('work', prospect, 'product')?.value ?? null, ...rest }, due: notBefore });
       return { task: `${type}:${id}` };
     });
