@@ -1,5 +1,4 @@
-// What graded run 4 showed, on 26 December: an automatic no closes a request in the owner's room before the owner has looked at it.
-// So it is made once more as the exception it is, and an order goes out only with the number of a request that was approved.
+// If the room returns an automatic no, request approval once more. An order must carry the ID the owner actually approved.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { ORDER, BUY, SMALL, no, say, setup } from './edge-cases.world.mjs';
@@ -15,7 +14,7 @@ const chat = async (x, day) => { await x.deliver('chat.message', { from_person: 
 
 test('the second request says why it is an exception, and the order carries the number that was approved', async () => {
   const x = await start(), heard = x.to('ana').length; await x.tick(4); assert.equal(asked(x), 2); const { ap1, ap2 } = x.w.approvals;
-  assert.match(ap2.reason, /exception under your own rule: ".*40 people.*Arbor, 30 people \(Ana Reis\): order pilot-l1-product-a, pilot of product-a, start week-3, at \$5000.*ap1 got only the general answer/s); assert.deepEqual([ap2.subject, ap2.amount, ap2.channel], [ap1.subject, ap1.amount, ap1.channel]); assert.notEqual(ap2.idempotency_key, ap1.idempotency_key); assert.doesNotMatch(ap2.reason, /\bR9\b/);
+  assert.match(ap2.reason, /exception under your own rule: ".*40 people.*Arbor, 30 people \(Ana Reis\): order pilot-l1-product-a, pilot of product-a, start week-3, at \$5000.*ap1 got only the general answer/s); assert.deepEqual([ap1.subject, ap2.subject], ['l1', 'l1']); assert.deepEqual([ap2.amount, ap2.channel], [ap1.amount, ap1.channel]); assert.notEqual(ap2.idempotency_key, ap1.idempotency_key); assert.doesNotMatch(ap2.reason, /\bR9\b/);
   assert.equal(x.to('ana').length, heard, 'the customer hears nothing of it'); assert.equal(reminders(x), 0, 'the request itself is the reminder');
   ap2.status = 'approved'; await chat(x, 5); assert.equal(order(x)?.approval_id, 'ap2'); assert.match(x.to('ana').at(-1), /is ordered/); await chat(x, 6); await x.tick(8); assert.equal(asked(x), 2); assert.equal(x.w.calls.filter(c => c.name === 'crm_submit_delivery_order').length, 1);
 });

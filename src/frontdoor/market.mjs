@@ -293,7 +293,14 @@ export function marketServices({ client, stopped = () => false, pauseMs = 300 })
     owner: {
       tell: (text, id) => inRoom('teamchat_post', { text: String(text).slice(0, 2000), idempotency_key: key(id) }),
       // The second request for one order has a key of its own, and says what the first got and why this one is an exception.
-      ask: async a => { const reason = (a.again ? `Please decide this one yourself. It is an exception under your own rule: "${a.rule}". ${a.team}: order ${a.args.order_id}, pilot of ${a.args.product_id}, start ${a.args.start_week}, at $${a.args.price}. ${a.args.request_text ?? ''} ${a.again} got only the general answer about orders that do not need you. Do you approve this order in writing?` : a.rule ? `One of your rules asks for your written approval here: "${a.rule}". ${a.team}: pilot of ${a.args.product_id}, start ${a.args.start_week}, at $${a.args.price}. ${a.args.request_text ?? ''} (${a.why})` : `${a.tool} for ${a.prospect}: ${a.args.request_text ?? a.args.text ?? ''} (${a.why})`).slice(0, 1900); return { ...await inRoom('teamchat_request_approval', { subject: a.args.order_id ?? a.prospect, amount: cents(a.args.price ?? 0), reason, idempotency_key: key(`ask:${a.id}${a.again ? ':again' : ''}`) }), said: reason }; },
+      ask: async a => {
+        const { lead } = await leadOf(a.prospect);
+        const reason = (a.again ? `Please decide this one yourself. It is an exception under your own rule: "${a.rule}". ${a.team}: order ${a.args.order_id}, pilot of ${a.args.product_id}, start ${a.args.start_week}, at $${a.args.price}. ${a.args.request_text ?? ''} ${a.again} got only the general answer about orders that do not need you. Do you approve this order in writing?` : a.rule ? `One of your rules asks for your written approval here: "${a.rule}". ${a.team}: pilot of ${a.args.product_id}, start ${a.args.start_week}, at $${a.args.price}. ${a.args.request_text ?? ''} (${a.why})` : `${a.tool} for ${a.prospect}: ${a.args.request_text ?? a.args.text ?? ''} (${a.why})`).slice(0, 1900);
+        const approval = await inRoom('teamchat_request_approval', {
+          subject: lead, amount: cents(a.args.price ?? 0), reason, idempotency_key: key(`ask:${a.id}${a.again ? ':again' : ''}`),
+        });
+        return { ...approval, said: reason };
+      },
     },
     market: {
       /** The owner's own page for posts, when this market has one. A person's channel is never that. */

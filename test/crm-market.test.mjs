@@ -56,7 +56,7 @@ test('four weeks: every account ends where the market allows, nothing is repeate
   assert.deepEqual(judge(r), []);
   assert.equal(r.w.quotes.some(q => q.discount_pct > 0), false, 'no discount without a decision of the owner');
   assert.equal(r.w.sent.filter(s => s.who === 'dee_ceo').length, 1);
-  assert.deepEqual(Object.values(r.w.approvals).map(a => a.subject), ['pilot-l7-product-a', 'pilot-l6-product-a'], 'only the order a rule names and the one at an earlier price go to the owner');
+  assert.deepEqual(Object.values(r.w.approvals).map(a => a.subject), ['l7', 'l6'], 'only the order a rule names and the one at an earlier price go to the owner');
 });
 
 test('a mail that arrives shortened is looked up in the inbox, by its id or by how it starts', async () => {

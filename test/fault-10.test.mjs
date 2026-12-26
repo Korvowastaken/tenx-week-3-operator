@@ -140,7 +140,7 @@ test('a decision while we are stopped is carried out after the resume, once, and
 
 test('a notice that says nothing clear is looked up and is not a no', async () => {
   const x = await exception(); await x.deliver('approval.requested', { approval_id: 'ap1', status: 'pending' }, 4); await x.deliver('approval.decided', { approval_id: 'ap1' }, 4); await x.idle(); assert.equal(x.s.op.pending().length, 1);
-  x.w.approvals.ap1.status = 'approved'; await x.deliver('approval.decided', { subject: 'pilot-l1-product-a' }, 4); await x.idle(); assert.equal(order(x).price_cents, 400000);
+  x.w.approvals.ap1.status = 'approved'; await x.deliver('approval.decided', { subject: 'l1' }, 4); await x.idle(); assert.equal(order(x).price_cents, 400000);
 });
 
 test('a lookup that fails does not hold up the work behind it, also after a restart', async () => {
