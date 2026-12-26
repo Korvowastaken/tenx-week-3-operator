@@ -1,0 +1,55 @@
+{
+ "at": "2026-12-26T11:39:20.367Z",
+ "before": "dc2cb77",
+ "now": "d82253f",
+ "texts_read": {
+  "recorded weeks": 1091,
+  "rounds of the checker": 516,
+  "strings in the tests": 4704,
+  "Sim Hours runs": 273
+ },
+ "different_texts": 4030,
+ "read_differently": 8,
+ "which": [
+  {
+   "text": "1. \"stop contacting our team\" is a wish to be left alone, and a feature they want is not",
+   "before": false,
+   "now": true
+  },
+  {
+   "text": "Stop contacting our team.",
+   "before": false,
+   "now": true
+  },
+  {
+   "text": "Stop calling our office.",
+   "before": false,
+   "now": true
+  },
+  {
+   "text": "Please stop spamming our inbox.",
+   "before": false,
+   "now": true
+  },
+  {
+   "text": "Stop bothering our whole team about this.",
+   "before": false,
+   "now": true
+  },
+  {
+   "text": "Can you stop calling our reception?",
+   "before": false,
+   "now": true
+  },
+  {
+   "text": "Stop calling me. I already told you by email.",
+   "before": false,
+   "now": true
+  },
+  {
+   "text": "Do not call me. I got your offer by email and I am not interested.",
+   "before": false,
+   "now": true
+  }
+ ]
+}

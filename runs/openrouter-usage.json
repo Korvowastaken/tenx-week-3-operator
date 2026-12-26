@@ -1,10 +1,10 @@
 {
- "asked_at": "2026-12-26T11:17:44.192Z",
+ "asked_at": "2026-12-26T11:40:00.136Z",
  "source": "https://openrouter.ai/api/v1/key, the field usage",
  "keys": [
   {
    "key": "first",
-   "used_usd": 2.92092
+   "used_usd": 3.264883
   },
   {
    "key": "backup",
