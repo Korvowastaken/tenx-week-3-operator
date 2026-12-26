@@ -387,6 +387,7 @@ export function createOperator({ store, registry, services, model, check = null,
     return old;
   }
 
+  const asksFor = t => !/\bdiscount|% ?off\b|\bfree\b/i.test(t) || /\border|\bpilots?\b(?! discount)|\bdeal\b/i.test(t);
   /** What an order rests on, read at this moment: the words of everyone at the account, and the rules of the owner's side. */
   function orderView(task) {
     const all = market().all, lead = all[task.prospect]?.lead, team = Object.values(all).filter(p => p.id === task.prospect || (lead && p.lead === lead)).map(p => p.id); // also who opted out: they are not written to, but what they said about the pilot stands
@@ -442,7 +443,8 @@ const asks = t => /\bapprov\w*|\bsign[ -]?off\b|\bpermission\b/i.test(t) && /\b(
     if (stands(seen.rule) && decided && flat(decided).includes(flat(seen.rule))) return { refuse: `${ONLY}"${decided}"` };
     const then = store.kv(`rules_at:${a.key}`), since = then && rules.filter(r => !then.includes(r)), newer = !!since?.length && quoted(seen.rule, since, 0.5) && !quoted(seen.rule, then);
     if (stands(seen.rule)) return { refuse: `R9 a rule of the owner's side stands against it: "${seen.rule}". Do not tell the customer the rule`, unlessApproved: !newer };
-    return { approval: stands(seen.approval) ? seen.approval : '' };
+    // A rule about discounts alone says nothing about an order at the price in force.
+    return { approval: stands(seen.approval) && asksFor(seen.approval) ? seen.approval : '' };
   }
 
   const KEPT = 'the calendar does not answer right now. The call they asked for is kept and booked as soon as it is back, so do not use book_call again now. Do the rest of what they asked for, and tell them that the call is not booked yet and that you will write with its time';
@@ -544,7 +546,9 @@ const asks = t => /\bapprov\w*|\bsign[ -]?off\b|\bpermission\b/i.test(t) && /\b(
       const silent = approved ? [] : await services.missing?.() ?? [];
       const look = await orderLook(task, action.args, decided); basis = JSON.stringify(orderView(task)); const free = /\b(?:not|n't|no) need (?:for )?(?:my |an |any )?approval/i.test(store.get("SELECT reason FROM approvals WHERE id=? AND state='rejected'", key)?.reason ?? '');
       // What the request rests on is kept, for when an automatic answer comes.
-      if (!look.refuse && (look.approval || tooSmall(store, task.prospect))) store.kv(`by_rule:${key}`, look.approval || `companies under ${tooSmall(store, task.prospect).size} people need the owner's approval`);
+      // The agent may have named it where the second reader did not. It counts when the owner's side really said it.
+      const named = plain(action.args.approval_reason), quotes = named && asksFor(named) && quoted(named, orderView(task).rules, 0.8) ? named : '', small = tooSmall(store, task.prospect), rests = look.approval || quotes || (small ? `companies under ${small.size} people need the owner's approval` : '');
+      if (!look.refuse && rests) store.kv(`by_rule:${key}`, rests);
       if (look.refuse && !(approved && look.unlessApproved)) { v.tier = 'never'; v.why = [...v.why, look.refuse]; }
       else if (look.approval && !approved && !free && v.tier !== 'wait') { v.tier = 'wait'; v.why = [...v.why, `R9 a rule asks for the owner's approval: ${look.approval}`]; }
       if (silent.length && !free && v.tier !== 'never') { v.tier = 'wait'; v.why = [...v.why, `R9 the brief says to check with ${silent.join(' and ')} before a start week is promised, and there is no answer from them yet`]; }
@@ -604,17 +608,12 @@ const asks = t => /\bapprov\w*|\bsign[ -]?off\b|\bpermission\b/i.test(t) && /\b(
 
   const later = (tries, at = clock()) => new Date(Date.parse(at) + Math.min(2 ** (tries - 1), 60) * 60000).toISOString();
   /** The owner's room answers by itself when nobody has decided: "an order at the price in force does not need my approval unless one of my rules asks for it".
-   *  Where a rule does ask for it, that settles nothing. The request stays open and is looked up again, and once the owner has been at it, or after two days, it is put to them one more time with the rule. */
-  const AUTOMATIC = /\bunless (?:one of )?(?:my|the|our) rules? (?:asks?|requires?|says?)\b/i;
+   *  Where a rule does ask for it, that settles nothing. The request stays open and is looked up again, and the owner is reminded of it once. Anything they add to those words is their own answer. */
+  const ROBOT = [/^not approved$/i, /^i only decide exceptions\b[^.]*$/i, /^an order at (?:the|its) (?:list )?price (?:in force )?does(?: not|n't) need (?:my|an) approval unless (?:one of )?(?:my|the|our) rules? (?:asks?|requires?|says?)[^.]*$/i];
   function automatic(id, decision, note) {
-    const rule = store.kv(`by_rule:${id}`); if (decision !== 'reject' || !rule || !AUTOMATIC.test(note ?? '')) return false;
-    if (!store.kv(`auto_no:${id}`)) { store.kv(`auto_no:${id}`, clock()); trace(null, 'automatic_no', { id, note, rule }); }
+    const rule = store.kv(`by_rule:${id}`), said = String(note ?? '').split(/[.!]+\s*/).map(x => x.trim()).filter(Boolean); if (decision !== 'reject' || !rule || !said.some(x => ROBOT[2].test(x)) || !said.every(x => ROBOT.some(r => r.test(x)))) return false;
+    if (!store.kv(`auto_no:${id}`)) { store.kv(`auto_no:${id}`, clock()); const o = JSON.parse(store.get('SELECT args FROM approvals WHERE id=?', id)?.args ?? '{}'); trace(null, 'automatic_no', { id, note, rule }); tell(`${store.kv(`theirs:${id}`) ?? id} (${o.order_id}, start ${o.start_week}, $${o.price}) has only the automatic answer. Your own rule asks for your decision here: "${rule}". Please approve it or turn it down. Nothing is ordered until then.`); }
     return true;
-  }
-  async function askAgain(id, now = false) {
-    const since = store.kv(`auto_no:${id}`), a = store.get("SELECT a.*, t.prospect FROM approvals a JOIN tasks t ON t.id=a.task WHERE a.id=? AND a.state='pending'", id); if (!since || !a || store.kv(`asked_again:${id}`) || !(now || Date.parse(clock()) - Date.parse(since) >= 2 * 86400000)) return;
-    const asked = await services.owner?.ask?.({ id: `${id}~2`, prospect: a.prospect, agent: a.agent, tool: a.tool, args: JSON.parse(a.args), why: 'asked again, because your own rule asks for your decision on this one. Please approve or turn it down', rule: store.kv(`by_rule:${id}`), team: teamOf(a.prospect) });
-    const theirs = asked?.approval_id ?? asked?.request_id ?? asked?.approval?.approval_id ?? asked?.approval?.id ?? asked?.id; store.kv(`asked_again:${id}`, theirs ?? true); trace(null, 'asked_again', { id, theirs });
   }
   const teamOf = prospect => { const p = market()?.all[prospect]; return p?.company ? `${p.company}, ${p.size} people (${p.name})` : prospect; };
   const asking = new Set();
@@ -649,6 +648,17 @@ const asks = t => /\bapprov\w*|\bsign[ -]?off\b|\bpermission\b/i.test(t) && /\b(
     if (!start || pilots.length !== 1 || !/\b(?:order|go ahead|kick (?:it |this )?off|start|sign|proceed|buy|take)\w*/i.test(text) || store.get("SELECT 1 FROM approvals WHERE tool='order_pilot' AND json_extract(args,'$.order_id')=?", `pilot-${p.lead}-${pilots[0]}`)) return a;
     return { tool: 'order_pilot', args: { product_id: pilots[0], start_week: `week-${start[1]}`, request_text: text.slice(0, 600), approval_reason: why.slice(0, 600) }, instead: { tool: 'hand_over', args: a.args } };
   }
+
+  /** What is done comes before what is said about it, so a text never speaks of a request or an order that is not there yet.
+   *  A company the owner has to approve first asks for the pilot and the agent only writes: then the request is made as well. */
+  function inOrder(task, plan, turn) {
+    if (!market() || !task.prospect) return plan;
+    if (!turn && tooSmall(store, task.prospect) && !plan.some(a => ['order_pilot', 'hand_over', 'leave_alone'].includes(a.tool))) { const a = asOrder(task, { tool: 'hand_over', args: { reason: 'They ask to order the pilot, and a company of this size needs the approval of the owner first.' } }); if (a.tool === 'order_pilot') plan = [{ ...a, instead: undefined, extra: true }, ...plan]; }
+    const first = a => (['order_pilot', 'book_call', 'hand_over'].includes(a.tool) ? 0 : 1), done = plan.some(a => a.tool === 'order_pilot') && plan.some(a => a.tool.startsWith('send_'));
+    return done ? [...plan].sort((a, b) => first(a) - first(b)) : plan;
+  }
+  /** A quote is a record in the CRM. For a company that waits for the owner, or one that has ordered, its words go out as a message. */
+  const asMessage = (task, a) => { const p = market()?.all[task.prospect]; if (!p?.lead || a.tool !== 'send_quote' || !(tooSmall(store, task.prospect) || store.all("SELECT args FROM effects WHERE tool='order_pilot' AND state='done'").some(r => ofLead(JSON.parse(r.args), p.lead)))) return; a.tool = 'send_message'; a.args = { text: a.args.text, template: 'answer', claims: a.args.claims ?? [] }; };
 
   async function runTask(task) {
     const record = registry.agent(task.agent);
@@ -687,7 +697,7 @@ const asks = t => /\bapprov\w*|\bsign[ -]?off\b|\bpermission\b/i.test(t) && /\b(
         trace(task, 'model', { turn, context: ctx.manifest, model: out.model, ...(out.instead_of ? { instead_of: out.instead_of } : {}), tokens: out.tokens, ms: Date.now() - t0, reason: out.reason, actions: plan.map(a => a.tool) }, out.usd || 0);
       }
       if (!plan.length) break;
-      let again = false; plan = plan.map(a => asOrder(task, a)); if (plan.some(a => a.instead)) store.run('UPDATE checkpoints SET plan=? WHERE task=? AND turn=?', JSON.stringify(plan), task.id, turn);
+      let again = false; const made = JSON.stringify(plan); plan = inOrder(task, plan.map(a => asOrder(task, a)), turn); if (JSON.stringify(plan) !== made) store.run('UPDATE checkpoints SET plan=? WHERE task=? AND turn=?', JSON.stringify(plan), task.id, turn);
       for (const [i, action] of plan.entries()) {
         // The market knows its start weeks as week-1 to week-4. What else they said about the week goes with the request.
         if (action.tool === 'order_pilot' && !action.args.key) { const w = /^\W*week[\s_-]*(\d{1,2})\b(.*\w.*)$/is.exec(action.args.start_week ?? ''); if (w) { action.args.request_text = `${action.args.request_text ?? ''} (start: ${action.args.start_week})`.trim(); action.args.start_week = `week-${w[1]}`; } }
@@ -701,6 +711,7 @@ const asks = t => /\bapprov\w*|\bsign[ -]?off\b|\bpermission\b/i.test(t) && /\b(
         // An order that was refused is not tried again in the same answer. What stands behind it, the answer to them, still goes out.
         if (action.tool === 'order_pilot' && history.some(h => h.tool === 'order_pilot' && h.status === 'refused' && h.args.product_id === action.args.product_id && h.args.start_week === action.args.start_week)) continue;
         // What was refused stays refused when the answer after it is tried again: that answer rests on it.
+        asMessage(task, action);
         if (!action.refused && market() && action.tool.startsWith('send_')) {
 const again = why => history.some(h => h.status === 'refused' && h.why[0] === why); let text = String(action.args.text ?? '').trim(); const end = text.split('\n').at(-1);
           // A text that was cut off on its way from the model is asked for once more. After that a sentence that only lacks its full stop gets one, and half a sentence is left out.
@@ -715,6 +726,7 @@ const again = why => history.some(h => h.status === 'refused' && h.why[0] === wh
           if (!action.refused) store.run('UPDATE checkpoints SET plan=? WHERE task=? AND turn=?', JSON.stringify(plan), task.id, turn);
         }
         const key = keyFor(task, turn, i, action), r = action.refused ? { status: 'refused', why: action.refused } : action.tool === 'book_call' && market() && !task.input.booking ? await book(task, record, action, key) : await act(task, record, action, key).then(async r => { if (!action.instead || r.status !== 'refused') return r; const h = await act(task, record, action.instead, `${task.id}#${turn}.${i}`); if (h.status === 'done') { Object.assign(action, action.instead); delete action.instead; } return h; });
+        if (action.extra && r.status === 'refused') continue; // it was our addition, and the agent's own plan goes on
         if (r.status === 'held') return finish('queued', 'kill switch');
         if (r.status === 'paused') return finish('queued', 'hold: the owner is deciding');
         if (r.status === 'waiting') waiting = true;
@@ -853,7 +865,7 @@ const again = why => history.some(h => h.status === 'refused' && h.why[0] === wh
     settle(a, task, below ? 'rejected' : 'void', why);
   }
 
-  return { memory, receive, addTask, record, mendStages, automatic, askAgain, tick, drain, decide, trace, tell,
+  return { memory, receive, addTask, record, mendStages, automatic, tick, drain, decide, trace, tell,
     pending: () => store.all("SELECT * FROM approvals WHERE state='pending' ORDER BY at,id").map(a => ({ ...a, args: JSON.parse(a.args) })),
     kill: () => { store.kv('killed', true); trace(null, 'kill'); }, release: () => { store.kv('killed', false); trace(null, 'release'); },
     /** Work or requests held up by a service that is down, for one person or for anyone. */
