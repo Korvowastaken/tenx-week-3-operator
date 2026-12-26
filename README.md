@@ -2,6 +2,17 @@
 
 A team of agents that sells what its owner registers. A lead agent plans; four specialists research teams, write first notes, hold conversations and run paid pilots. Every action passes the owner's rules before it happens. Every prospect in this repository is simulated.
 
+## What to read
+
+| Document | What it answers |
+|---|---|
+| [ARCHITECTURE.md](ARCHITECTURE.md) | which agents there are, why they are split this way, how a run survives a crash |
+| [CONTEXT.md](CONTEXT.md) | what each agent sees, where each fact lives, what happens when it gets too long |
+| [OFFER.md](OFFER.md), [RULES.md](RULES.md) | what is sold and under which rules. Written from the registry |
+| [RESULTS.md](RESULTS.md), [AUTONOMY.md](AUTONOMY.md) | what happened in the submitted sales week, and what the system did alone. Written from the week's files |
+| [FAILURES.md](FAILURES.md) | what went wrong, and the numbers before and after each fix |
+| [CLAIMS.md](CLAIMS.md) | each claim with its file, the known gaps, and a note to the owner |
+
 ## Run it
 
 Node 22 or later. `npm install`, then:
@@ -11,6 +22,7 @@ Node 22 or later. `npm install`, then:
 | `npm test` | all tests: the core, the front door over real HTTP, and four simulated weeks with a scripted model. About 10 seconds, no key needed |
 | `npm run check` | checks every registry entry against its schema |
 | `npm run week -- --out runs/one` | the four-week sales run with real models. `--days 3` for less, `--cap 0.5` to limit dollars, `--model scripted` for a free rehearsal |
+| `npm run docs`, `npm run results` | write OFFER.md and RULES.md from the registry, and RESULTS.md and AUTONOMY.md from the submitted week |
 | `npm run rehearse -- --out var/reh --model scripted` | the same four weeks through the front door: the service as its own process, the market behind MCP, three kill -9. `--live` uses the deployed service and real models |
 | `npm run dev` | the live viewer on http://localhost:8791, this machine only. Follows a practice run, or the deployed service's Sim Hours session, as it happens. It only reads. `deploy/tenx-viewer.service` keeps it running; then there is no need to start it |
 | `npm run evals` | 30 situations, 5 times each, with real models, plus the five interim scenarios with and without their protection. About $0.20. `--k`, `--only`, `--cap`, and `--version <commit>` to test an older version |
@@ -37,7 +49,8 @@ Secrets are read from files outside the repository: `OPENROUTER_KEY_FILE` (named
 | `src/frontdoor/` | the signed MCP server, one session per run, and the client for the world's own tools |
 | `market/` | 30 teams, the owner's script, the four-week runner, and an audit that does not trust the policy |
 | `viewer/` | turns a run's trace into a story (`story.mjs`), the page that shows it (`page.html`) and the live server (`server.mjs`) |
-| `runs/` | the recorded four-week runs, with traces and memory |
+| `memory/`, `traces/` | the submitted sales week: memory at the end of each week, and every step by day |
+| `runs/` | the submitted week's messages and summary, and the earlier four-week runs |
 | `evals/` | the cases, the runner, the results by version, and the model bake-off behind `config/models.json`. `FAILURES.md` explains what they found |
 
 ## The market week
@@ -61,7 +74,3 @@ A market with its own delivery service, as in the graded week, always gets the p
 ## Credits
 
 The code here is our own. Libraries: `yaml` and `zod`. Models run through OpenRouter: Mistral 5 Flash for everyday work, Claude Haiku 5.5 for planning. Requests are signed with the Standard Webhooks scheme.
-
-## Not built yet
-
-The other written documents.
