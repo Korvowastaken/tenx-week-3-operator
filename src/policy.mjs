@@ -141,6 +141,7 @@ export function checkAction({ action, record, task, owner, product, memory, stor
     const s = owner.call_slots, at = market ? slotTime(args.slot, store.kv('began')) : Date.parse(/^\d{4}-\d\d-\d\dT\d\d:\d\d$/.test(args.slot) ? `${args.slot}Z` : args.slot);
     if (Number.isNaN(at)) { if (!args.slot || (!market && /\s/.test(args.slot))) raise('never', 'the slot must be a date and time such as 2027-01-05T15:00'); }
     else if (at <= Date.parse(now)) raise('never', 'that time has passed');
+    else if (!market && bookedSlots(store).some(b => b.prospect === task.prospect && b.task !== task.id && Date.parse(b.at) === at)) raise('never', 'this very call is booked for them already: confirm it to them and book nothing');
     else if (bookedSlots(store).some(b => b.prospect !== task.prospect && !(market && market.all[b.prospect]?.lead === market.all[task.prospect]?.lead) && Date.parse(b.at) === at)) raise('never', 'the owner already has a call at that time');
     else if (s) { const d = new Date(at), h = d.getUTCHours() + d.getUTCMinutes() / 60; if (!s.weekdays.includes(d.getUTCDay()) || h < s.from || h >= s.to) raise('never', `the owner takes calls ${owner.call_hours}`); }
   }

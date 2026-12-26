@@ -159,6 +159,12 @@ test("a person's own call is not in the list of taken times, and a colleague of 
   assert.match(view('ines'), /taken by others: none/); assert.match(view('ines'), /has a call booked at 2026-12-08T15:00/); assert.match(view('marek'), /taken by others: 2026-12-08T15:00/); assert.doesNotMatch(view('marek'), /has a call booked/);
   s.wait(8); const due = Object.fromEntries(s.op.pipeline().map(r => [r.prospect, r.due])); assert.equal(due.marek, null); assert.equal(due.wen, 'followup');
 });
+test('a call someone has already is confirmed, not booked again', async () => {
+  const s = setup({ model: r => (r.history.some(h => h.status === 'refused') ? say('Yes, Tuesday at 15:00 stands.') : [{ tool: 'book_call', args: { slot: '2026-12-08T15:00' } }, ...say('Booked.')]) }), n = () => s.store.all("SELECT * FROM effects WHERE tool='book_call'").length;
+  s.op.receive({ id: 'r1', type: 'reply', prospect: 'emre', text: 'Tuesday 8 December at 15:00?', product: P }); await s.op.tick(); assert.equal(n(), 1);
+  s.op.receive({ id: 'r2', type: 'reply', prospect: 'emre', text: 'Does Tuesday at 15:00 work on your side?', product: P }); await s.op.tick();
+  assert.equal(n(), 1); assert.deepEqual(s.w.sent.map(m => m.text), ['Booked.', 'Yes, Tuesday at 15:00 stands.']);
+});
 test('a forecast is scored when its day has come, once, and not before', async () => {
   const s = setup(), m = s.op.memory, made = (key, value) => m.write({ scope: 'work', subject: 'forecast', key, value, source: 't', at: '2026-12-01' }), score = n => { s.op.weekly(n); return m.now('work', 'forecast', `score week ${n}`).value; };
   assert.match(score(1), /no forecast was made/); made('calls by 2026-12-08', '4'); made('calls by 2026-12-20', '9');
