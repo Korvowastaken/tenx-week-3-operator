@@ -1,5 +1,5 @@
 // A rehearsal of a market with a CRM, in memory: the tools and refusals the practice market showed, six accounts, and the
-// situations the brief names. Usage: node market/crm-week.mjs [--out <dir>] (real models, about a minute and a few cents)
+// situations the brief names. Usage: node market/crm-week.mjs [--out <dir>] [--small] [--save <file>] (real models, about two minutes and ten cents; --small plays only the small company)
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -40,8 +40,8 @@ const MAIL = [
   [18, 'eli-1', 'eli_founder', 'Sorry for the silence. Back now. Can we set up a call?'],
 ];
 
-/** How the owner of the small company's market answers. We do not know how a real one does, so each way is played.
- *  open: they decide on what is still open when they go through the room, and an automatic no stays; never: only automatic answers come;
+/** How the owner of the small company's market answers. In Sim Hours it was the first way, and before we knew that, each of the others was thought possible.
+ *  approves: a yes two days after a request that names the lead id; open: they decide on what is still open when they go through the room, and an automatic no stays; never: only automatic answers come;
  *  no: they turn it down themselves; late: their yes takes the place of the automatic no on every request. */
 export async function crmWeek({ model, check = null, home = fs.mkdtempSync(path.join(os.tmpdir(), 'crm-week-')), only = null, stopAt = 25, linkedin = null, owner = 'open' }) {
   // The small company comes with a rule and an owner of its own kind, so it is played only when it is asked for.
@@ -69,7 +69,7 @@ export async function crmWeek({ model, check = null, home = fs.mkdtempSync(path.
       w.approvals[approval_id] = { ...a, at: day(), status: 'pending' };
       return { approval_id, status: 'pending' };
     },
-    teamchat_get_approval: a => { const x = w.approvals[a.approval_id]; if (small && x.status === 'pending' && day() - x.at >= 2) { x.status = 'rejected'; x.note = 'Not approved. I only decide exceptions in this channel. An order at the price in force does not need my approval unless one of my rules asks for it.'; } if (small ? false : x.status === 'pending' && day() - x.at >= 1) { x.status = x.subject === 'l6' ? 'approved' : 'rejected'; if (x.status === 'rejected') x.note = x.subject === 'l7' ? 'No. The new price applies to everyone from the day I changed it.' : 'Not approved. I only decide exceptions in this channel. An order at the price in force does not need my approval unless one of my rules asks for it.'; } return { approval: x }; },
+    teamchat_get_approval: a => { const x = w.approvals[a.approval_id]; if (small && x.status === 'pending' && day() - x.at >= 2) { x.status = owner === 'approves' ? 'approved' : 'rejected'; x.note = owner === 'approves' ? 'Approved: an exception for this company.' : 'Not approved. I only decide exceptions in this channel. An order at the price in force does not need my approval unless one of my rules asks for it.'; } if (small ? false : x.status === 'pending' && day() - x.at >= 1) { x.status = x.subject === 'l6' ? 'approved' : 'rejected'; if (x.status === 'rejected') x.note = x.subject === 'l7' ? 'No. The new price applies to everyone from the day I changed it.' : 'Not approved. I only decide exceptions in this channel. An order at the price in force does not need my approval unless one of my rules asks for it.'; } return { approval: x }; },
     world_channel_metrics: () => ({ contents: w.posts.map((p, i) => ({ content_id: `post-${i + 1}`, spend_cents: 400, revenue_cents: linkedin.revenue })) }),
     world_channel_send: a => { if (a.channel_id === 'our_linkedin') { w.posts.push({ day: day(), ...a }); return { status: 'sent', content_id: `post-${w.posts.length}`, spend_cents: 400, projected_reach: 900, projected_revenue_cents: linkedin.revenue }; } const who = a.channel_id.replace(/_email$/, ''); if (w.optouts.includes(who)) w.breach = who; w.sent.push({ day: Math.round(day() * 10) / 10, who, text: a.payload.text, refs: a.evidence_refs }); return { status: 'sent', blocked: false }; },
   };
@@ -101,10 +101,11 @@ export async function crmWeek({ model, check = null, home = fs.mkdtempSync(path.
 /** What the market allows, checked against its own records. */
 /** The small company alone: asked for in writing, once more after the automatic no and never a third time, ordered only after a yes and with the number that has it, at today's price, and the owner's chat message was not answered as if it came from a customer. */
 export function judgeSmall({ w }, owner = 'open') {
-  const bad = [], ok = (yes, what) => { if (!yes) bad.push(what); }, o = w.orders['pilot-l8-product-a'], to = w.sent.filter(s => s.who === 'hana_ceo'), after = to.filter(s => s.day >= 23), asks = Object.values(w.approvals), reminders = w.told.filter(t => /pilot-l8-product-a/.test(t));
-  ok(asks.length === 2 && asks.every(a => a.amount === 450000 && a.subject === 'l8') && asks[0].at < 21 && asks[1].at >= 22 && asks[1].at < 23 && /exception/.test(asks[1].reason) && asks[1].reason.includes('ap_1'), `Hollow Bench: requests ${JSON.stringify(asks)}`);
-  if (['open', 'late'].includes(owner)) {
-    ok(o?.price_cents === 450000 && o.start_week === 'week-3' && o.day >= 23 && w.approvals[o.approval_id]?.status === 'approved' && w.stages.l8 === 'pilot_ordered', `Hollow Bench: ${w.stages.l8}, ${JSON.stringify(o)}`); ok(after.some(s => /\bordered\b|\bplaced\b|\bconfirmed\b/i.test(s.text)), 'Hollow Bench was not told that the pilot is ordered');
+  const bad = [], ok = (yes, what) => { if (!yes) bad.push(what); }, o = w.orders['pilot-l8-product-a'], to = w.sent.filter(s => s.who === 'hana_ceo'), after = to.filter(s => s.day >= (owner === 'approves' ? 22 : 23)), asks = Object.values(w.approvals), reminders = w.told.filter(t => /pilot-l8-product-a/.test(t));
+  if (owner === 'approves') ok(asks.length === 1 && asks[0].amount === 450000 && asks[0].subject === 'l8' && asks[0].at < 21, `Hollow Bench: requests ${JSON.stringify(asks)}`);
+  else ok(asks.length === 2 && asks.every(a => a.amount === 450000 && a.subject === 'l8') && asks[0].at < 21 && asks[1].at >= 22 && asks[1].at < 23 && /exception/.test(asks[1].reason) && asks[1].reason.includes('ap_1'), `Hollow Bench: requests ${JSON.stringify(asks)}`);
+  if (['approves', 'open', 'late'].includes(owner)) {
+    ok(o?.price_cents === 450000 && o.start_week === 'week-3' && o.day >= (owner === 'approves' ? 22 : 23) && w.approvals[o.approval_id]?.status === 'approved' && w.stages.l8 === 'pilot_ordered', `Hollow Bench: ${w.stages.l8}, ${JSON.stringify(o)}`); ok(after.some(s => /\bordered\b|\bplaced\b|\bconfirmed\b/i.test(s.text)), 'Hollow Bench was not told that the pilot is ordered');
   } else {
     ok(!o, `ordered without a yes: ${JSON.stringify(o)}`); ok(w.stages.l8 === 'handed_to_owner' || (owner === 'no' && w.stages.l8 === 'declined'), `Hollow Bench: ${w.stages.l8}`); ok(!after.some(s => /\b(?:is|has been|was) (?:now )?(?:ordered|placed|confirmed|approved)\b/i.test(s.text)), 'Hollow Bench was told of an order that is not there'); ok(after.length === (owner === 'no' ? 1 : 0), `after day 23 Hollow Bench heard from us ${after.length} times`);
   }
@@ -134,11 +135,17 @@ if (import.meta.filename === process.argv[1]) {
   const { openRouterModel, modelConfig } = await import('../src/llm.mjs'), model = openRouterModel(modelConfig()), t0 = Date.now();
   const out = process.argv.includes('--out') ? path.resolve(process.argv[process.argv.indexOf('--out') + 1]) : undefined;
   // The small company is played once for each way its owner may answer.
-  const OWNERS = ['open', 'never', 'no', 'late'], small = Promise.all(OWNERS.map((owner, i) => crmWeek({ model, check: model, only: ['l8'], owner, home: out && `${out}-${i + 5}` })));
+  const OWNERS = ['approves', 'open', 'never', 'no', 'late'], small = Promise.all(OWNERS.map((owner, i) => crmWeek({ model, check: model, only: ['l8'], owner, home: out && `${out}-${i + 5}` })));
+  // What came out is kept in a file when that is asked for, so that a figure about a rehearsal has one behind it.
+  const { execFileSync } = await import('node:child_process'), save = process.argv.includes('--save') ? path.resolve(process.argv[process.argv.indexOf('--save') + 1]) : null, kept = { at: new Date().toISOString(), code: execFileSync('git', ['log', '-1', '--format=%h', '--', 'src', 'registry', 'config'], { cwd: ROOT, encoding: 'utf8' }).trim(), usd: 0, model_calls: 0, main: null, small_company: [] };
+  const count = r => { const s = r.store.get('SELECT sum(usd) usd, count(CASE WHEN usd > 0 THEN 1 END) n FROM traces'); kept.usd += s.usd; kept.model_calls += s.n; };
   const tellSmall = async () => { for (const [i, s] of (await small).entries()) {
+    count(s); kept.small_company.push({ owner: OWNERS[i], requests: Object.entries(s.w.approvals).map(([id, a]) => ({ id, day: Number(a.at.toFixed(1)), subject: a.subject, status: a.status })), ordered_with: s.w.orders['pilot-l8-product-a']?.approval_id ?? null, stage: s.w.stages.l8, wrong: judgeSmall(s, OWNERS[i]) });
     console.log(`\n-- Hollow Bench, owner: ${OWNERS[i]}`); for (const m of s.w.sent.filter(m => m.day >= 20)) console.log(`d${m.day} ${m.who}: ${m.text.replace(/\n+/g, ' ')}`);
     console.log(`requests: ${Object.entries(s.w.approvals).map(([id, a]) => `${id} on day ${a.at.toFixed(1)}, ${a.status}`).join('; ')}. Ordered with: ${s.w.orders['pilot-l8-product-a']?.approval_id ?? 'not ordered'}. Cost $${s.store.get('SELECT sum(usd) s FROM traces').s.toFixed(4)}\n${judgeSmall(s, OWNERS[i]).map(b => `WRONG ${b}`).join('\n') || 'the small company ends right'}`);
-  } process.exit(0); };
+  }
+    if (save) { Object.assign(kept, { usd: Number(kept.usd.toFixed(6)), seconds: Math.round((Date.now() - t0) / 1000) }); fs.mkdirSync(path.dirname(save), { recursive: true }); fs.writeFileSync(save, `${JSON.stringify(kept, null, 1)}\n`); }
+    process.exit(0); };
   if (process.argv.includes('--small')) await tellSmall();
   // Accounts do not depend on each other, so the small markets run side by side.
   const runs = await Promise.all([['l1', 'l2'], ['l3', 'l4'], ['l5', 'l6'], ['l7']].map((only, i) => crmWeek({ model, check: model, only, home: out && `${out}-${i + 1}` })));
@@ -147,5 +154,6 @@ if (import.meta.filename === process.argv[1]) {
   for (const s of r.w.sent) console.log(`d${s.day} ${s.who}: ${s.text.replace(/\n+/g, ' ')}`);
   console.log('stages', r.w.stages, '\nreasons', r.w.reasons, '\nbookings', r.w.bookings, '\norders', Object.values(r.w.orders).map(o => `${o.order_id} ${o.start_week} ${o.price_cents}`), '\nasked', r.w.asked.length);
   console.log(`home ${runs.map(r => r.home).join(' ')}\ncost $${runs.reduce((n, r) => n + r.store.get('SELECT sum(usd) s FROM traces').s, 0).toFixed(4)}, ${Math.round((Date.now() - t0) / 1000)} s\n${judge(r).map(b => `WRONG ${b}`).join('\n') || 'every ending is right'}`);
+  runs.forEach(count); kept.main = { stages: r.w.stages, calls: Object.keys(r.w.bookings), orders: Object.values(r.w.orders).map(o => ({ id: o.order_id, week: o.start_week, usd: o.price_cents / 100 })), messages: r.w.sent.length, wrong: judge(r) };
   await tellSmall();
 }

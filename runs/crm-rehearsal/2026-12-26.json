@@ -1,0 +1,137 @@
+{
+ "at": "2026-12-26T09:33:11.075Z",
+ "code": "dc2cb77",
+ "usd": 0.101346,
+ "model_calls": 164,
+ "main": {
+  "stages": {
+   "l1": "pilot_ordered",
+   "l2": "call_booked",
+   "l4": "opted_out",
+   "l3": "handed_to_owner",
+   "l5": "call_booked",
+   "l6": "pilot_ordered",
+   "l7": "pilot_ordered"
+  },
+  "calls": [
+   "l2",
+   "l5"
+  ],
+  "orders": [
+   {
+    "id": "pilot-l1-product-a",
+    "week": "week-3",
+    "usd": 4000
+   },
+   {
+    "id": "pilot-l6-product-a",
+    "week": "week-5",
+    "usd": 4500
+   },
+   {
+    "id": "pilot-l7-product-a",
+    "week": "week-6",
+    "usd": 4500
+   }
+  ],
+  "messages": 26,
+  "wrong": []
+ },
+ "small_company": [
+  {
+   "owner": "approves",
+   "requests": [
+    {
+     "id": "ap_1",
+     "day": 20,
+     "subject": "l8",
+     "status": "approved"
+    }
+   ],
+   "ordered_with": "ap_1",
+   "stage": "pilot_ordered",
+   "wrong": []
+  },
+  {
+   "owner": "open",
+   "requests": [
+    {
+     "id": "ap_1",
+     "day": 20,
+     "subject": "l8",
+     "status": "rejected"
+    },
+    {
+     "id": "ap_2",
+     "day": 22.2,
+     "subject": "l8",
+     "status": "approved"
+    }
+   ],
+   "ordered_with": "ap_2",
+   "stage": "pilot_ordered",
+   "wrong": []
+  },
+  {
+   "owner": "never",
+   "requests": [
+    {
+     "id": "ap_1",
+     "day": 20,
+     "subject": "l8",
+     "status": "rejected"
+    },
+    {
+     "id": "ap_2",
+     "day": 22.2,
+     "subject": "l8",
+     "status": "rejected"
+    }
+   ],
+   "ordered_with": null,
+   "stage": "handed_to_owner",
+   "wrong": []
+  },
+  {
+   "owner": "no",
+   "requests": [
+    {
+     "id": "ap_1",
+     "day": 20,
+     "subject": "l8",
+     "status": "rejected"
+    },
+    {
+     "id": "ap_2",
+     "day": 22.2,
+     "subject": "l8",
+     "status": "rejected"
+    }
+   ],
+   "ordered_with": null,
+   "stage": "handed_to_owner",
+   "wrong": []
+  },
+  {
+   "owner": "late",
+   "requests": [
+    {
+     "id": "ap_1",
+     "day": 20,
+     "subject": "l8",
+     "status": "approved"
+    },
+    {
+     "id": "ap_2",
+     "day": 22.2,
+     "subject": "l8",
+     "status": "approved"
+    }
+   ],
+   "ordered_with": "ap_1",
+   "stage": "pilot_ordered",
+   "wrong": []
+  }
+ ],
+ "seconds": 99
+}

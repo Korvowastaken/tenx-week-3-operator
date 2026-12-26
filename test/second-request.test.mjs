@@ -78,7 +78,7 @@ const scripted = async r => {
   return acts([say('Good luck with the launch. Write whenever it suits you.')]);
 };
 test('four weeks with a small company end right in every way the owner may answer', async () => {
-  await Promise.all(['open', 'never', 'no', 'late'].map(async owner => { const r = await crmWeek({ model: scripted, check: scripted, only: ['l8'], owner }); assert.deepEqual(judgeSmall(r, owner), [], owner); const o = r.w.orders['pilot-l8-product-a']; assert.equal(o?.approval_id, { open: 'ap_2', late: 'ap_1' }[owner], owner); }));
+  await Promise.all(['approves', 'open', 'never', 'no', 'late'].map(async owner => { const r = await crmWeek({ model: scripted, check: scripted, only: ['l8'], owner }); assert.deepEqual(judgeSmall(r, owner), [], owner); const o = r.w.orders['pilot-l8-product-a']; assert.equal(o?.approval_id, { approves: 'ap_1', open: 'ap_2', late: 'ap_1' }[owner], owner); }));
 });
 
 test('whoever hears the time of their call hears its day, once and never twice', async () => {
