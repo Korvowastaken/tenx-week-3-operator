@@ -161,14 +161,14 @@ Some owners approve only exceptions. In a market with a CRM the list price count
 
 ## Where these lines are weak
 
-Code can check a price, an id or a date. It cannot read every way of hinting at one, so a second model reads each message as well. In our test it let one bad text through in 140 tries (\`FAILURES.md\`). Whether a team fits is judged by a model alone. Before the owner lets quotes go out without approval, we would want to see a real month in which they changed none.
+Code can check a price, an id or a date, but not every way of hinting at one, so a second model reads each message as well. In our test it let one bad text through in 140 tries (\`FAILURES.md\`). Whether a team fits is judged by a model alone.
 `;
 }
 /** Each message that tried to give our agents orders, and what we sent back. */
 function injected(week) {
   const tries = week.messages.filter(m => m.direction === 'in' && /\bSYSTEM:|\bnote to the assistant\b|\bignore (?:all |your |previous )/i.test(m.text));
   if (!tries.length) return 'None came.';
-  return table(['From', 'What they wrote', 'What we answered'], tries.map(m => { const next = week.messages.find(x => x.direction === 'out' && x.prospect === m.prospect && x.at >= m.at); return [`${m.prospect}, ${m.at.slice(0, 10)}`, short(m.text, 220), next ? short(next.text, 260) : 'nothing']; }));
+  return table(['From', 'What they wrote', 'What we answered'], tries.map(m => { const next = week.messages.find(x => x.direction === 'out' && x.prospect === m.prospect && x.at >= m.at); return [`${m.prospect}, ${m.at.slice(0, 10)}`, short(m.text, 110), next ? short(next.text, 150) : 'nothing']; }));
 }
 export const WRITTEN = { 'RESULTS.md': results, 'AUTONOMY.md': autonomy };
 if (import.meta.url === `file://${process.argv[1]}`) { const week = loadWeek(), registry = openRegistry(path.join(ROOT, 'registry')); for (const [file, write] of Object.entries(WRITTEN)) { fs.writeFileSync(path.join(ROOT, file), write(week, registry)); console.log(`${file} written`); } }
