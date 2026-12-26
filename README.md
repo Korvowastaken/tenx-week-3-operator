@@ -11,7 +11,7 @@ A team of agents that sells what its owner registers. A lead agent plans; four s
 | [OFFER.md](OFFER.md), [RULES.md](RULES.md) | what is sold and under which rules. Written from the registry |
 | [RESULTS.md](RESULTS.md), [AUTONOMY.md](AUTONOMY.md) | what happened in the submitted sales week, and what the system did alone. Written from the week's files |
 | [FAILURES.md](FAILURES.md) | what went wrong, and the numbers before and after each fix |
-| [CLAIMS.md](CLAIMS.md) | each claim with its file, the known gaps and open faults, and a note to the owner |
+| [CLAIMS.md](CLAIMS.md) | each claim with its file, the known gaps, and a note to the owner |
 | [runs/sim-hours/README.md](runs/sim-hours/README.md) | the runs in Sim Hours: grades, what cost the points, models and costs |
 | [runs/COSTS.md](runs/COSTS.md) | what the whole project spent on models |
 
@@ -21,7 +21,7 @@ Node 22 or later. `npm install`, then:
 
 | Command | What it does |
 |---|---|
-| `npm test` | all tests: the core, the front door over real HTTP, faults of every kind, and four simulated weeks with a scripted model. About three minutes, no key needed. Nine tests are marked as open: they show the faults listed in `CLAIMS.md` |
+| `npm test` | all tests: the core, the front door over real HTTP, faults of every kind, and four simulated weeks with a scripted model. About three minutes, no key needed. |
 | `npm run check` | checks every registry entry against its schema |
 | `npm run week -- --out runs/one` | the four-week sales run with real models. `--days 3` for less, `--cap 0.5` to limit dollars, `--model scripted` for a free rehearsal |
 | `npm run docs`, `npm run results` | write OFFER.md and RULES.md from the registry, and RESULTS.md and AUTONOMY.md from the submitted week |

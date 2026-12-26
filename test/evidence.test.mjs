@@ -27,9 +27,9 @@ test('the figures in CLAIMS.md about graded runs and money are those of the file
 test('every row about an eval file says what is in that file', () => {
   const seen = [], whole = rows => rows.filter(r => r.runs && r.passed === r.runs && !r.cut).length, n = (rows, k) => sum(rows.map(r => r[k]));
   for (const m of doc('FAILURES.md').matchAll(/^\|.*\| (\d+) of (\d+)[^|]*\| (\d+) of (\d+) \| `(\d[\w-]*\.json)` \|$/gm)) { const { rows } = data(`evals/results/${m[5]}`); seen.push(m[5]); assert.deepEqual(m.slice(1, 5).map(Number), [whole(rows), rows.length, n(rows, 'passed'), n(rows, 'runs')], m[5]); }
-  assert.deepEqual(seen, ['1-this-morning.json', '2-before-evals.json', '3-after.json', '5-submitted.json', '6-after-reading.json', '7-final.json', '8-graded-version.json']);
+  assert.deepEqual(seen, ['1-this-morning.json', '2-before-evals.json', '3-after.json', '5-submitted.json', '6-after-reading.json', '7-final.json', '8-graded-version.json', '9-after-review.json']);
   for (const [name, f] of [['four specialists', '6-after-reading'], ['one merged agent', '6-one-agent']]) { const { rows, usd } = data(`evals/results/${f}.json`); assert.ok(doc('ARCHITECTURE.md').includes(`| ${name} | ${whole(rows)} of ${rows.length} | ${n(rows, 'passed')} of ${n(rows, 'runs')} | $${usd.toFixed(3)} |`), name); }
-  const last = data('evals/results/8-graded-version.json').rows; assert.ok(doc('CLAIMS.md').includes(`passes ${whole(last)} of ${last.length} eval cases five times out of five, ${n(last, 'passed')} of ${n(last, 'runs')} tries`));
+  const last = data('evals/results/9-after-review.json').rows; assert.ok(doc('CLAIMS.md').includes(`passes ${whole(last)} of ${last.length} eval cases five times out of five, ${n(last, 'passed')} of ${n(last, 'runs')} tries`));
 });
 
 test('what is said about the checker is in the files of its rounds', () => {
@@ -47,7 +47,7 @@ test('the agents in the documents are the agents of the registry: tools, models 
   }
 });
 
-test('every file the documents name is there, and each open fault has its test', () => {
-  const missing = []; for (const f of PAGES) for (const m of doc(f).matchAll(/`((?:src|test|evals|market|registry|runs|traces|memory|config|deploy|viewer)\/[\w./-]*)`/g)) if (m[1] !== 'config/world-map.json' && !fs.existsSync(path.join(ROOT, m[1]))) missing.push(`${f}: ${m[1]}`);
-  assert.deepEqual(missing, []); assert.equal((doc('test/known-gaps.test.mjs').match(/^test\(/gm) ?? []).length, 9); assert.equal((doc('CLAIMS.md').split('### Faults we know')[1].match(/^\| \d+ \|/gm) ?? []).length, 10);
+test('every file the documents name is there, and each fault of the review has its test', () => {
+  const missing = []; for (const f of PAGES) for (const m of doc(f).matchAll(/`((?:src|test|evals|market|registry|runs|traces|memory|config|deploy|viewer)\/[\w./-]*)`/g)) if (!['config/world-map.json', 'test/known-gaps.test.mjs'].includes(m[1]) && !fs.existsSync(path.join(ROOT, m[1]))) missing.push(`${f}: ${m[1]}`);
+  assert.deepEqual(missing, []); assert.equal((doc('test/code-review.test.mjs').match(/^test\('\d+\. /gm) ?? []).length, 11); assert.equal((doc('FAILURES.md').split('## A review of the code')[1].match(/^\| \d+ \|/gm) ?? []).length, 11);
 });

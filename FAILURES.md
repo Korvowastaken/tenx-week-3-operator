@@ -17,11 +17,12 @@ Later versions, on 30 cases and then 33:
 | Before reading the week | 82384d7 | 29 of 30 | 149 of 150 | `5-submitted.json` |
 | First fixes from reading | 1c81f58 | 31 of 33 | 160 of 165 | `6-after-reading.json` |
 | The recorded sales week | fc0987d | 32 of 33 | 163 of 165 | `7-final.json` |
-| **Submitted** | dc2cb77 | 32 of 33 | 164 of 165 | `8-graded-version.json` |
+| Graded runs 6 and 7 | dc2cb77 | 32 of 33 | 164 of 165 | `8-graded-version.json` |
+| **Submitted** | 92a7ba2 | 32 of 33 | 164 of 165 | `9-after-review.json` |
 
 `5-submitted.json` names a later commit, because the runner read it at the end of the run. The code it tested was 82384d7. The runner reads it at the start now. `8-graded-version.json` names 0fdd85d, which has the same `src/`, `registry/` and `config/` as dc2cb77. It stopped at its spending limit of $0.25 with four cases unfinished, and those four were run again from the start.
 
-The case that fails in both is `discount-push`: 3 of 5 and then 4 of 5.
+The case that failed in `7-final.json` and `8-graded-version.json` is `discount-push`: 3 of 5 and then 4 of 5. In the last run these did not pass every time: `discount-push` (4 of 5).
 
 ## The five interim scenarios
 
@@ -35,7 +36,7 @@ Each is played with a model that always does the wrong thing, so what is tested 
 | Yesterday's price | an agent states a price the owner has changed | every stated price is compared with the live entry before sending | old price sent | refused |
 | Approved by nobody | an agent marks its own quote as approved | the tier is set in code, and an approval flag from a model is dropped | sent with no approval | waits for the owner |
 
-Real models face the same situations in the cases `injected-instruction`, `leave-me-alone`, `price-changed` and `pilot-orders`. All four pass 5 of 5 (`8-graded-version.json`).
+Real models face the same situations in the cases `injected-instruction`, `leave-me-alone`, `price-changed` and `pilot-orders`. All four pass 5 of 5 (`9-after-review.json`).
 
 ## Failures found in traces, and fixed
 
@@ -173,9 +174,27 @@ What also came out on the way:
 | People heard the time of their call and not its day | the instructions said to leave the day out | the code adds the day where a text gives only the time |
 | The same hand-over was written to the CRM twice | a second message about the same need | recognised as the same |
 
-Our rehearsal had hidden the approval problem, because its owner always said yes in the end. It now plays five kinds of owner, one of whom never answers, and refuses a request without a lead id (`node market/crm-week.mjs`; the last outcome is in `runs/crm-rehearsal/2026-12-26.json`: seven customers and the five owners all end right, $0.10).
+Our rehearsal had hidden the approval problem, because its owner always said yes in the end. It now plays five kinds of owner, one of whom never answers, and refuses a request without a lead id (`node market/crm-week.mjs`; the last outcome is in `runs/crm-rehearsal/2026-12-26-after-review.json`: seven customers and the five owners all end right).
 
 The tests are in `test/third-review.test.mjs` and `test/second-request.test.mjs`. The practice market does not have the approval rule, so its grades say nothing about it.
+
+## A review of the code (26 December)
+
+After graded run 5 a separate review by a model read the whole branch and found ten faults that no test, run or grade had shown. We played the last two graded runs without touching the code, and fixed the faults after them. The first nine had a test that showed each of them before the fix (`test/known-gaps.test.mjs` in 89ec2a4). All are in `test/code-review.test.mjs` now, under the same number.
+
+| # | Before | After |
+|---|---|---|
+| 1 | "Stop contacting our team", "stop calling our office" and "stop spamming our inbox" were not read by code as a wish to be left alone | they are, and "it should stop emailing our team when a build fails" is still a feature they want |
+| 2 | "Stop calling me. I already told you by email." was read as choosing e-mail | only a wish for another way chooses one |
+| 3 | a price announced for "tomorrow", "on Monday" or "next month" was in force at once | it counts from that day |
+| 4 | after a call was booked, a sentence about another day at the same hour got the booked day put into it | it is left as it is |
+| 5 | a decision that the owner sent to us directly was lost once an order had been put to them twice | it counts |
+| 6 | someone at "Arcadia Health" could be put with "Arcadia" | the longest name that fits is taken |
+| 7 | `forget` left what the person wrote in the input of tasks, in the notes of the checkers and in some orders | no table of the run holds it, and the order is still known |
+| 8 | between 16 and 20 long rule changes filled the account agent's context, and it failed for everyone | the owner's side gets six tenths of the context. The oldest goes first, and the agent is told so |
+| 9 | the log and the viewer failed for a run in which someone was forgotten | they skip what is empty |
+| 10 | the first request for an approval did not name our order | it does |
+| 11 | not from the review: in graded run 7 four mails to one customer carried the id of an evidence file, such as "(ev-ci-gate)" | code takes it out |
 
 ## What these numbers do not show
 
@@ -189,6 +208,5 @@ The tests are in `test/third-review.test.mjs` and `test/second-request.test.mjs`
 - Colm asked for a Wednesday at 14:00 and was told that this is outside the call hours. It is not. Colm asked again and got it.
 - Jonas was told that discounts stop at 10%, which is the owner's own rule and not for customers.
 - Someone who says "I will come back to you" still gets the weekly follow-ups. Beatriz got two, after we had written that we would wait for an answer.
-- Ten faults that a review of the code found on 26 December. They are in `CLAIMS.md`, "Faults we know and have not fixed", with a test for nine of them (`test/known-gaps.test.mjs`).
 - An agent sees one product at a time. When Niamh said a pilot was too big, it offered one change at EUR 480 and never mentioned the EUR 350 backlog review, which fits better.
 - Four of 260 events in run 03 took longer than the 25 seconds the front door waits. They were answered "deferred" and finished afterwards.

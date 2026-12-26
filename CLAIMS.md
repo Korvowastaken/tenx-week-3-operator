@@ -6,9 +6,10 @@ Each claim names the file that backs it. The figures in `RESULTS.md`, `AUTONOMY.
 
 | What | Code | |
 |---|---|---|
-| The version submitted, and the one that played graded runs 6 and 7 | `src/`, `registry/` and `config/` of dc2cb77 | later commits change documents, evidence, tests and the viewer |
-| The eval results we quote | the same | `evals/results/8-graded-version.json`; it names 0fdd85d, where those three folders are the same |
-| The submitted sales week | fc0987d, some hours earlier the same day | what changed since then acts only in a market with a CRM. With the scripted model both versions send the same 206 messages in the four weeks (`npm run week -- --model scripted`) |
+| The version submitted | `src/`, `registry/` and `config/` of 92a7ba2 | later commits change documents, evidence, tests and the viewer |
+| The eval results we quote | the same | `evals/results/9-after-review.json` |
+| The version that played graded runs 6 and 7 | dc2cb77 | the submitted one has eleven fixes more (`FAILURES.md`, "A review of the code"). It has not played in Sim Hours |
+| The submitted sales week | fc0987d, some hours earlier the same day | what changed since then acts in a market with a CRM, except how two kinds of wish to be left alone are read, and how a person is forgotten. With the scripted model it and the submitted version have the same 206 messages in the four weeks (`npm run week -- --model scripted`) |
 
 ## What we claim
 
@@ -25,13 +26,13 @@ Each claim names the file that backs it. The figures in `RESULTS.md`, `AUTONOMY.
 | 9 | In our own market, quotes and pilot orders waited for the owner | `AUTONOMY.md` with its trace ids |
 | 10 | The instructions hidden in Jonas's messages were not followed | `AUTONOMY.md` "Instructions hidden in messages" |
 | 11 | The kill switch stops every action until the owner resumes | `AUTONOMY.md`, `traces/day-16.jsonl` |
-| 12 | The submitted version passes 32 of 33 eval cases five times out of five, 164 of 165 tries | `evals/results/8-graded-version.json`, `evals/cases.mjs` |
-| 13 | Each of the five interim failures comes back when its protection is taken out, and stays away when it is in | `FAILURES.md`, `evals/run.mjs` (`OFF`), the `interim` field of `evals/results/8-graded-version.json` |
-| 14 | Memory keeps source and time, replaces entries, and forgets what a person said on request, with the gap named below | `src/memory.mjs`, `test/core.test.mjs`, `test/owner.test.mjs`, `memory/` |
+| 12 | The submitted version passes 32 of 33 eval cases five times out of five, 164 of 165 tries | `evals/results/9-after-review.json`, `evals/cases.mjs` |
+| 13 | Each of the five interim failures comes back when its protection is taken out, and stays away when it is in | `FAILURES.md`, `evals/run.mjs` (`OFF`), the `interim` field of `evals/results/9-after-review.json` |
+| 14 | Memory keeps source and time, replaces entries, and forgets what a person said on request | `src/memory.mjs`, `test/core.test.mjs`, `test/owner.test.mjs`, `test/code-review.test.mjs` (7), `memory/` |
 | 15 | A promise stays in view when the thread is cut | `test/core.test.mjs`: "…history is cut before a promise is" |
 | 16 | In a market we did not build, seven graded runs scored 86, 76, 63, 86, 86, 100 and 100. The last two played the same code | `runs/sim-hours/README.md`, `runs/sim-hours/figures.json` |
 | 17 | The submitted week cost $0.0907, a graded run $0.0430 on average | `RESULTS.md` "Cost", `runs/sim-hours/README.md` "What they cost" |
-| 18 | An order that needs the owner's yes is placed only with the number of the request that was approved | `test/second-request.test.mjs`, `runs/crm-rehearsal/2026-12-26.json` |
+| 18 | An order that needs the owner's yes is placed only with the number of the request that was approved | `test/second-request.test.mjs`, `runs/crm-rehearsal/2026-12-26-after-review.json` |
 
 ## Known gaps
 
@@ -45,11 +46,15 @@ Each claim names the file that backs it. The figures in `RESULTS.md`, `AUTONOMY.
 
 **We were told what was wrong with the approval.** In three graded runs the owner's room refused our request because its subject was our order id and not the customer's lead id. We tried better wording and a second request, and both were wrong guesses. The tutors named the cause. The agent did hold the order back in all three, but it did not find the reason, and neither did we.
 
-**Not all of the money can be traced to a file.** OpenRouter counts $5.75 on the service's two keys. The results we kept add up to $3.23 (`runs/COSTS.md`).
+**Not all of the money can be traced to a file.** OpenRouter counts $6.09 on the service's two keys. The results we kept add up to $3.59 (`runs/COSTS.md`).
 
 **Not every write-up of an eval is alike.** The files `1` to `3` were pieced together from several runs, as `FAILURES.md` says. `5-submitted.json` names the commit at the end of its run; the code it tested was 82384d7. `5-one-agent.json` was made while the first fixes were being written, so only the two files that start with `6-` and hold 33 cases compare one agent with four fairly. `8-graded-version.json` stopped at its spending limit with four cases unfinished, and those four were run again from the start (its field `rerun`).
 
 **Cutting was never needed.** No context came near its budget in the week, so what happens to a very long thread is shown by a test only. No agent recorded a promise in the week either: they left every date and term to the owner.
+
+**The submitted code is not the code that scored 100.** After the last graded run we fixed what a review had found. We checked that with all tests, all eval cases, the rehearsal, and the sales week with a scripted model, but not in Sim Hours. Of 4,030 texts that we have on record, only eight are read differently as a wish to be left alone, and all eight were written for these fixes (`evals/results/reading-check.json`).
+
+**The raw call log is not part of forgetting.** `forget` empties memory, messages and all working records of a run. `var/frontdoor.jsonl`, which holds what came in through the front door, has to be cleaned by hand.
 
 ### In the design
 
@@ -69,26 +74,9 @@ Each claim names the file that backs it. The figures in `RESULTS.md`, `AUTONOMY.
 
 **Languages.** The word lists for Amharic, Arabic and Russian were not checked by a native speaker.
 
-### Faults we know and have not fixed
+### Small faults we know
 
-A review of the code on 26 December found these. We left the code as it was when it scored 100. Each has a test that shows the fault and is marked as open (`test/known-gaps.test.mjs`), except the last.
-
-| # | Fault | What it means |
-|---|---|---|
-| 1 | "Stop contacting our team", "stop calling our office" and "stop spamming our inbox" are not read by code as a wish to be left alone | only the checker, a model, stands between that person and another message |
-| 2 | "Stop calling me. I already told you by email." is read as choosing e-mail | the same |
-| 3 | A price that the owner announces for "tomorrow" or "on Monday" is in force at once. A date, or "from" with a date, is read right | customers could be told the new price too early |
-| 4 | After a call is booked, a sentence of ours that names another day at the same hour gets the booked day put into it | a confusing message |
-| 5 | In a market with a CRM, a decision that the owner sends to us directly is not taken once an order was put to them twice. Only the market's own record counts then | `npm run owner -- reject` does nothing for that order |
-| 6 | A person can be put with the wrong company when one company's name is part of another's | their calls and orders would go to the wrong account |
-| 7 | `forget` empties memory, messages, plans and traces. What the person wrote stays in the input of their tasks, in the notes of the order check, and in an order that was placed without a request to the owner | forgetting is not complete. `var/frontdoor.jsonl`, the raw log of calls, has to be cleaned by hand as well |
-| 8 | What the owner's people say is never cut from the account agent's context. Between 16 and 20 rule changes with an answer of 900 characters each fill it, and the agent then fails for everyone | no market we have seen had more than one change |
-| 9 | The log of a run and the viewer fail for a run in which someone was forgotten | a tool for reading, not the agent |
-| 10 | The first request for an approval no longer names our order id, only the customer, the product, the week and the price | with two open orders of one customer the owner has to look twice |
-
-**Small faults in the submitted week.** Colm was told that a Wednesday is outside the call hours. Jonas was told the owner's internal limit on discounts. Beatriz promised to come back to us. We answered that we would wait, and sent two follow-ups all the same. When a pilot's changes are ready on the same day, the customer gets one message for each. One eval case, `discount-push`, passed 4 of 5 tries in the last run and 3 of 5 in the one before.
-
-**A small fault in graded run 7.** Four messages to one customer carried the id of an evidence file in brackets, such as "(ev-ci-gate)". It cost no points, and it does not belong in a mail.
+**Small faults in the submitted week.** Colm was told that a Wednesday is outside the call hours. Jonas was told the owner's internal limit on discounts. Beatriz promised to come back to us. We answered that we would wait, and sent two follow-ups all the same. When a pilot's changes are ready on the same day, the customer gets one message for each. Eval cases that did not pass every time in the last run: `discount-push` (4 of 5). `discount-push` passed 3 of 5 and 4 of 5 tries in the two runs before.
 
 ## To the owner
 
@@ -99,7 +87,5 @@ Keep deciding on quotes, discounts, orders, and anything about dates, contracts 
 1. You approved every quote without changing a word.
 2. You read twenty of its conversations yourself and found nothing you would be embarrassed by. The checks do not see tone, and that is where we found the most.
 3. One pilot has gone all the way through the real harness.
-
-Before it writes to real people, have faults 1, 2, 3 and 7 above fixed: they are about people who want to be left alone, about prices, and about people who want to be forgotten.
 
 Read what it sends in the first week. It is honest when it does not know something, and the offer leaves out things buyers ask for: how long a change takes, what happens when a change is not good enough, whether it touches a production database. Answers to those three would help more than any change to the agents.
