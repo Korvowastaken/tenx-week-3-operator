@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { startViewer } from '../viewer/server.mjs';
-import { sessionNames } from '../viewer/names.mjs';
+import { sessionNames, typeOf } from '../viewer/names.mjs';
 import { openStore } from '../src/store.mjs';
 import { openRegistry } from '../src/registry.mjs';
 import { createOperator } from '../src/operator.mjs';
@@ -39,4 +39,13 @@ test('each run says how long it took, one that plays has no end yet, and only ne
   assert.equal(times(home, now).size, 0); put(0, 'start_session', { run_id: 'a' }); put(3, 'deliver', { event_id: 'e1' }); assert.deepEqual(times(home, now).get('a'), { from: at(0), to: null });
   put(4, 'start_session', { run_id: 'check-run_id' }); put(5, 'stop', { stop_id: 'check-stop_id' }); assert.equal(times(home, now).get('a').to, null, 'a contract check ends nothing'); put(60, 'stop', { stop_id: 's' }); put(61, 'stop', { stop_id: 's' }); assert.deepEqual(times(home, now).get('a'), { from: at(0), to: at(60) });
   put(70, 'start_session', { run_id: 'b' }); put(75, 'deliver', { event_id: 'e2' }); put(90, 'start_session', { run_id: 'c' }); assert.deepEqual(times(home, now).get('b'), { from: at(70), to: at(75) }); assert.equal(times(home, now).get('c').to, null); assert.equal(times(home, Date.parse(at(90 + 9 * 60))).get('c').to, at(90)); assert.deepEqual(times(path.join(home, 'nothing'), now), new Map());
+});
+
+test('each run says whether it is graded, practice or local, so the page can show one kind', async t => {
+  assert.deepEqual(['Graded run 6', 'Practice run 12', 'Local run 2: after fixes', 'Finished: practice, 2026-12-23', 'Rehearsal 3', undefined].map(typeOf), ['graded', 'practice', 'local', 'local', 'local', 'local']);
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'kinds-')), recorded = path.join(home, 'recorded'), add = (id, brief) => { const d = path.join(home, 'sessions', id); fs.mkdirSync(d, { recursive: true }); openStore(path.join(d, 'operator.db')).close(); fs.writeFileSync(path.join(d, 'session.json'), JSON.stringify({ brief })); };
+  add('a', 'Sell for four weeks.'); add('b', 'Rehearse the tools.'); add('rehearsal-1', ''); fs.mkdirSync(path.join(recorded, '01-first'), { recursive: true }); fs.writeFileSync(path.join(recorded, '01-first', 'summary.json'), '{}');
+  const v = await startViewer({ port: 0, home, recorded, every: 40 }), stop = new AbortController(); t.after(() => { stop.abort(); v.close(); v.closeAllConnections(); });
+  const r = await fetch(`http://127.0.0.1:${v.address().port}/events`, { signal: stop.signal }), first = Buffer.from((await r.body.getReader().read()).value).toString(), list = JSON.parse(/^data: (.*)$/m.exec(first)[1]);
+  assert.deepEqual(Object.fromEntries(list.map(x => [x.name, x.type])), { 'Graded run 1': 'graded', 'Practice run 1': 'practice', 'Rehearsal 1': 'local', 'Local run 1: first': 'local' });
 });

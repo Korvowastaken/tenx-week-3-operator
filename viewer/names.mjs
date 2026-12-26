@@ -21,6 +21,9 @@ export function sessionNames(home) {
   return names;
 }
 
+/** What kind of run a name stands for: graded or practice in Sim Hours, and local for everything played on this machine. */
+export const typeOf = name => /^(graded|practice) run \d/i.exec(name ?? '')?.[1].toLowerCase() ?? 'local';
+
 const read = new Map(), LOST = 8 * 3600000;
 /** How long each run took in real time, by run id: { from, to }, from the front door's own record. to is null while a run plays.
  *  One that got no stop ended with the last thing that came in, once another run has begun or nothing has come for eight hours. */

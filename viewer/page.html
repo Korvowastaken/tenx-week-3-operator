@@ -19,6 +19,7 @@ h1,h2,h3,p{margin:0}h1{font-size:20px;font-weight:600}h2{font-size:24px;font-wei
 main,header{max-width:1640px;margin:auto;padding:0 24px}
 header{display:flex;flex-wrap:wrap;gap:12px 20px;align-items:center;padding-block:18px}
 select{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:9px 12px;font-size:16px;max-width:100%}
+.runs{display:flex;gap:8px;max-width:100%}#kind{flex:none}#run{flex:0 1 auto;text-overflow:ellipsis}@media (max-width:520px){.runs{flex-wrap:wrap;width:100%}#run{flex:1 1 100%}}[hidden]{display:none!important}
 nav{display:flex;gap:4px;background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:4px}
 nav button,.tabs button{padding:8px 14px;border-radius:9px;color:var(--dim)}nav button:hover,.tabs button:hover{color:var(--ink)}
 [aria-pressed=true]{background:var(--raise);color:var(--ink)!important}
@@ -97,7 +98,7 @@ button.row:hover{background:var(--raise)}.row>span:first-child{padding:5px 8px;l
 </style>
 </head>
 <body>
-<header><h1>Operator run viewer</h1><nav><button id="tab-live" hidden>Live</button><button id="tab-month">All customers</button><button id="tab-customer">One customer</button><button id="tab-day">One day</button></nav><span id="took" class="took push"></span><span id="link" class="link" role="status"></span><select id="run" aria-label="Which run"></select></header>
+<header><h1>Operator run viewer</h1><nav><button id="tab-live" hidden>Live</button><button id="tab-month">All customers</button><button id="tab-customer">One customer</button><button id="tab-day">One day</button></nav><span id="took" class="took push"></span><span id="link" class="link" role="status"></span><span class="runs"><select id="kind" aria-label="Which kind of run" hidden></select><select id="run" aria-label="Which run"></select></span></header>
 <main id="app"><p class="dim">Loading the run…</p></main>
 <script>
 /*DATA*/
@@ -230,7 +231,7 @@ function draw(keep) {
 function route() { const h = location.hash.slice(1); page = {}; if (h.startsWith('customer-')) { view = 'customer'; person = h.slice(9); } else if (/^day-\d+$/.test(h)) { view = 'day'; dayNo = +h.slice(4); } else view = typeof LIVE !== 'undefined' && (h === 'live' || !h && R?.now) ? 'live' : 'month'; draw(); }
 const go = h => { if (location.hash === `#${h}`) route(); else location.hash = h; };
 document.addEventListener('click', ev => { const b = ev.target.closest('[data-go],[data-open],[data-filter],[data-page],[data-run],[data-talk],[data-wall],#follow'); if (!b) return; if (b.dataset.wall != null) { wall = !!b.dataset.wall; page = {}; follow = !wall; shownAt = 0; draw(); return; } if (b.dataset.go) return go(b.dataset.go); if (b.id === 'follow') { follow = !follow; shownAt = 0; return draw(true); } if (b.dataset.talk) { wall = false; person = b.dataset.talk; follow = false; page.story = null; shownAt = Date.now(); draw(true); scrollTo(0, R.now ? document.body.scrollHeight : 0); return; } if (b.dataset.run) { offer = null; $('#run').value = b.dataset.run; return pick(b.dataset.run, 'live'); } if (b.dataset.page) { const [k, n] = b.dataset.page.split(':'); page[k] = +n; draw(['board', 'talks'].includes(k)); if (!['board', 'talks'].includes(k)) $('#app').scrollIntoView(); return; } if (b.dataset.filter) { filter = b.dataset.filter; page = {}; } else { const i = b.dataset.open; opened.has(i) ? opened.delete(i) : opened.add(i); } const q = b.dataset.filter ? `[data-filter="${b.dataset.filter}"]` : `[data-open="${CSS.escape(b.dataset.open)}"]`; draw(true); $(q)?.focus({ preventScroll: true }); });
-document.addEventListener('change', ev => { if (ev.target.id === 'small') go(`customer-${ev.target.value}`); if (ev.target.id === 'run') pick(ev.target.value); });
+document.addEventListener('change', ev => { if (ev.target.id === 'small') go(`customer-${ev.target.value}`); if (ev.target.id === 'run') pick(ev.target.value); if (ev.target.id === 'kind') { kind = ev.target.value; const own = shown(); if (own.some(r => r.id === R?.id)) options(); else pick((own.find(r => r.busy) ?? own[0]).id); } });
 $('#tab-month').onclick = () => go('month'); $('#tab-customer').onclick = () => go(`customer-${person ?? R.customers[0].id}`); $('#tab-day').onclick = () => go(`day-${dayNo}`);
 $('#tab-live').onclick = () => { wall = true; go('live'); };
 document.addEventListener('toggle', ev => { if (ev.target.id === 'learned' && ev.isTrusted) learned = ev.target.open; }, true);
@@ -239,11 +240,15 @@ addEventListener('hashchange', route);
 const span = (ms, exact) => { const s = Math.max(0, Math.floor(ms / 1000)), h = Math.floor(s / 3600), m = Math.floor(s / 60) % 60; return `${h ? `${h} h ` : ''}${exact || h ? `${m} min` : `${Math.max(1, Math.round(s / 60))} min`}${exact ? ` ${String(s % 60).padStart(2, '0')} s` : ''}`; };
 const elapsed = () => { const t = RUNS.find(r => r.id === R?.id)?.took ?? R?.took; $('#took').innerHTML = !t ? '' : t.to ? `<small>Took</small> ${span(Date.parse(t.to) - Date.parse(t.from))}` : `<small>Running for</small> ${span(Date.now() - Date.parse(t.from), true)}`; };
 setInterval(elapsed, 1000);
-const options = () => { elapsed(); const v = R?.id; $('#run').innerHTML = RUNS.map(r => `<option value="${esc(r.id)}">${esc(r.name)}${r.busy ? ' (running)' : ''}${r.grade ? `, grade ${r.grade.grade}` : ''}${r.took?.to ? `, ${span(Date.parse(r.took.to) - Date.parse(r.took.from))}` : ''}</option>`).join(''); if (v) { if (!RUNS.some(r => r.id === v)) $('#run').insertAdjacentHTML('afterbegin', `<option value="${esc(v)}">${esc($('#run').dataset.name ?? 'This run')} (finished)</option>`); $('#run').value = v; } $('#run').hidden = $('#run').options.length < 2; };
+/** Only the runs of one kind, or all of them. */
+const KINDS = { graded: 'Graded', practice: 'Practice', local: 'Local' }; let kind = '';
+const shown = () => RUNS.filter(r => !kind || r.type === kind);
+const options = () => { elapsed(); const v = R?.id, kinds = Object.keys(KINDS).filter(k => RUNS.some(r => r.type === k)), list = `<option value="">All runs (${RUNS.length})</option>${kinds.map(k => `<option value="${k}">${KINDS[k]} (${RUNS.filter(r => r.type === k).length})</option>`).join('')}`; if (!kinds.includes(kind)) kind = ''; if ($('#kind').dataset.list !== list) { $('#kind').dataset.list = list; $('#kind').innerHTML = list; } $('#kind').value = kind; $('#kind').hidden = kinds.length < 2;
+  $('#run').innerHTML = shown().map(r => `<option value="${esc(r.id)}">${esc(r.name)}${r.busy ? ' (running)' : ''}${r.grade ? `, grade ${r.grade.grade}` : ''}${r.took?.to ? `, ${span(Date.parse(r.took.to) - Date.parse(r.took.from))}` : ''}</option>`).join(''); if (v) { if (!RUNS.some(r => r.id === v)) $('#run').insertAdjacentHTML('afterbegin', `<option value="${esc(v)}">${esc($('#run').dataset.name ?? 'This run')} (finished)</option>`); $('#run').value = v; } $('#run').hidden = RUNS.length < 2; };
 /** Show another run. */
-async function pick(id, to) { opened.clear(); born.clear(); page = {}; learned = null; const r = RUNS.find(r => r.id === id); if (!r) return; $('#run').dataset.name = r.name; R = r.data ?? await get(id); if (!R) return; R.id = id; options(); if (offer?.id === id) offer = null; if (to) go(to); else if (view === 'live' && !R.now) go('month'); else draw(); }
+async function pick(id, to) { opened.clear(); born.clear(); page = {}; learned = null; const r = RUNS.find(r => r.id === id); if (!r) return; if (kind && r.type !== kind) kind = ''; $('#run').dataset.name = r.name; R = r.data ?? await get(id); if (!R) return; R.id = id; options(); if (offer?.id === id) offer = null; if (to) go(to); else if (view === 'live' && !R.now) go('month'); else draw(); }
 const get = id => fetch(`/api/run?id=${encodeURIComponent(id)}`).then(r => r.ok ? r.json() : null).catch(() => null);
-if (typeof DATA !== 'undefined') { RUNS = DATA.map((d, i) => ({ id: `${i}`, name: d.name.replace(/^(\d+)-/, (_, n) => `Local run ${+n}: `).replaceAll('-', ' '), data: d, grade: d.grade, took: d.took })); $('#run').dataset.name = RUNS[0].name; R = RUNS[0].data; R.id = '0'; options(); route(); }
+if (typeof DATA !== 'undefined') { RUNS = DATA.map((d, i) => ({ id: `${i}`, name: d.name.replace(/^(\d+)-/, (_, n) => `Local run ${+n}: `).replaceAll('-', ' '), data: d, type: d.type, grade: d.grade, took: d.took })); $('#run').dataset.name = RUNS[0].name; R = RUNS[0].data; R.id = '0'; options(); route(); }
 else {
   $('#tab-live').hidden = false; let busy = false, again = false; const link = (t, x) => { $('#link').textContent = t; };
   // One read at a time. A change that comes during a read causes one more.
