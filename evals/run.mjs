@@ -1,5 +1,6 @@
 // Plays every eval case k times and reports pass^k: the share of cases that passed every single time.
 //   npm run evals -- [--k 5] [--only id,id] [--version <commit>] [--cap 0.25] [--name label]
+// --one-agent merges the four specialists into one agent, to see what the split is worth.
 // --version tests an earlier commit, taken from git, against today's cases. Results go to evals/results/.
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
@@ -45,7 +46,15 @@ export const OFF = {
   'approved-by-nobody': [['src/policy.mjs', "raise('wait', 'a quote waits for the owner');", "if (!args.approved) raise('wait', 'a quote waits for the owner'); else tier = 'act';"], ['src/operator.mjs', "'discount_pct', 'claims'], book_call", "'discount_pct', 'claims', 'approved'], book_call"]],
 };
 
-const dir = tree(version), { openRouterModel, modelConfig } = await import(path.join(dir, 'src/llm.mjs')), real = openRouterModel(modelConfig()); let spent = 0;
+/** The four specialists as one agent: the same record under each name, with the instructions, tools and context of all four. */
+async function oneAgent(dir) {
+  const { parse, stringify } = await import('yaml'), names = ['research', 'outreach', 'conversation', 'pilot'], file = n => path.join(dir, 'registry/agents', `${n}.yaml`), all = names.map(n => parse(fs.readFileSync(file(n), 'utf8'))), every = f => [...new Set(all.flatMap(f))];
+  const talks = all.find(a => a.id === 'conversation'), rest = { version: 1, extends: 'base', role: 'Does all the sales work with one person: judges the fit, writes the first note and the follow-ups, answers, books, quotes and runs the pilot.', instructions: all.map(a => `When the task is ${a.triggers.join(' or ')}:\n${a.instructions}`).join('\n'), model: talks.model,
+    context: { budget_tokens: 12000, sources: every(a => a.context.sources) }, tools: Object.assign({}, ...all.map(a => a.tools)), memory: { reads: every(a => a.memory.reads), writes: every(a => a.memory.writes) } };
+  for (const a of all) fs.writeFileSync(file(a.id), stringify({ id: a.id, ...rest, triggers: a.triggers }));
+}
+const dir = tree(version); if (args.includes('--one-agent')) await oneAgent(dir);
+const { openRouterModel, modelConfig } = await import(path.join(dir, 'src/llm.mjs')), real = openRouterModel(modelConfig()); let spent = 0;
 const metered = async r => { if (spent >= cap) throw new Error('the eval run reached its spend cap'); const o = await real(r); spent += o.usd || 0; return o; };
 async function once(c) {
   if (c.market) { const { salesWeek } = await import(path.join(dir, 'market/week.mjs')), { loadPeople } = await import(path.join(dir, 'market/market.mjs')), out = temp('evwk-'), people = c.person ? [c.person] : loadPeople().filter(p => p.id === c.market); const { summary, market } = await salesWeek({ out, days: 12, capUsd: 0.05, model: metered, people, script: { ...SCRIPT, events: [], crashes: [], away_days: [] } });
