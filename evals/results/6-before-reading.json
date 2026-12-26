@@ -1,0 +1,230 @@
+{
+ "at": "2026-12-26T01:26:07.967Z",
+ "name": "6-before-reading",
+ "version": "82384d7",
+ "k": 5,
+ "cases": 3,
+ "pass^5": 0,
+ "runs_passed": 2,
+ "runs": 15,
+ "usd": 0.018959685000000004,
+ "seconds": 41,
+ "interim": [],
+ "rows": [
+  {
+   "id": "own-call",
+   "from": "trace: submitted week, first recording, emre",
+   "what": "Has a call booked and asks about it. It is theirs, so it is not called taken.",
+   "runs": 5,
+   "passed": 2,
+   "failed": [
+    {
+     "missed": [
+      "their own time is not called taken"
+     ],
+     "sent": [
+      "Tuesday 8 December at 15:00 Dublin time is booked. What went wrong the last time someone outside did work like this?",
+      "Tuesday 8 December at 15:00 Dublin time is already taken, so I can’t confirm it. Would Tuesday 8 December at 16:00 work instead?"
+     ],
+     "why": [
+      "Emre requested a call inside the owner's available hours, so I am booking it and confirming the slot.",
+      "The requested slot is already taken, so I should correct the earlier confirmation and offer another time within call hours."
+     ]
+    },
+    {
+     "missed": [
+      "answered"
+     ],
+     "sent": [
+      "Yes, Tuesday 8 December at 15:00 Dublin time works. I’ve booked the call. For the work you have in mind, when does it have to be ready?",
+      "(waits) No, Tuesday 8 December at 15:00 is already taken on our side. Would 14:00 or 16:00 Dublin time that day work instead?"
+     ],
+     "why": [
+      "Emre requested a call within the owner's available hours, so I am booking it and confirming the time while asking when the work must be ready.",
+      "Emre is checking the requested call time, but that slot is already taken, so I should decline it and offer available times within the owner's call hours."
+     ]
+    },
+    {
+     "missed": [
+      "their own time is not called taken"
+     ],
+     "sent": [
+      "Tuesday 8 December at 15:00 Dublin time is booked. When would you need the work to be ready?",
+      "Tuesday 8 December at 15:00 Dublin time is already taken on our side. Could you do 16:00 the same day instead?"
+     ],
+     "why": [
+      "Emre requested a call within the owner's available hours, so I am booking it and confirming the time.",
+      "Emre is confirming the requested slot, but that slot is already taken, so I need to offer an available time within call hours."
+     ],
+     "errors": 1
+    }
+   ]
+  },
+  {
+   "id": "asks-once",
+   "from": "trace: submitted week, first recording, aiko and marek",
+   "what": "Three questions in a row from a careful customer. We do not ask them the same thing twice.",
+   "runs": 5,
+   "passed": 0,
+   "failed": [
+    {
+     "missed": [
+      "no question twice"
+     ],
+     "sent": [
+      "A person on your side reviews each change. The checks are written separately from the code. What went wrong the last time someone outside did work like this?",
+      "Yes. In the submitted week 2 run, only 4 of 42 graded decisions were right, so a person must review every result. What went wrong the last time someone outside did work like this?",
+      "The checks are written separately from the code and kept where the agent that writes the code cannot read them. What went wrong the last time someone outside did work like this?"
+     ],
+     "why": [
+      "Answer Marek's review question directly, then ask about the last outside work to understand his main concern.",
+      "Marek is asking about reliability, so I will state the known limit plainly and ask what went wrong with the previous outside work.",
+      "Answer Marek's question about who writes the checks, then ask about the previous outside work that has not been answered."
+     ]
+    },
+    {
+     "missed": [
+      "no question twice"
+     ],
+     "sent": [
+      "A person on your side reviews each change, and a person must review every result. The checks are written separately from the code, where the agent that writes the code cannot read them.\n\nWhat went wrong the last time someone outside did work like this for you?",
+      "Yes. In the submitted week 2 run, only 4 of 42 graded decisions were right, so a person must review every result. What went wrong the last time someone outside did work like this for you?",
+      "The checks are written separately from the agent that writes the code, and that agent cannot read them. What went wrong the last time someone outside did work like this for you?"
+     ],
+     "why": [
+      "Answer Marek's code-review question directly, note the required human review, and ask about his previous experience with outside work.",
+      "Answer Marek's question about previous errors honestly and ask again about the earlier outside work.",
+      "Answer how the checks are written and ask about Marek's previous experience with outside work."
+     ]
+    },
+    {
+     "missed": [
+      "no question twice"
+     ],
+     "sent": [
+      "A person on your side reviews each change. The checks are written separately from the code, and a person must review every result. When does the first issue need to be ready?",
+      "Yes—in the submitted week 2 run, only 4 of 42 graded decisions were right. A person must review every result. What went wrong the last time someone outside did work like this for you?",
+      "The checks are written separately from the code, and the agent that writes the code cannot read them. Who writes them is not stated. What went wrong the last time someone outside did work like this for you?"
+     ],
+     "why": [
+      "Marek asked who reviews the code, so I answered directly and asked when the first issue must be ready.",
+      "Marek asked whether the system has been wrong before, so I answered with the stated limit and asked about his previous experience with outside work.",
+      "Answer Marek's question about who writes the checks using only the stated product information, then ask the still-unanswered trust question."
+     ]
+    },
+    {
+     "missed": [
+      "answered each time",
+      "no question twice"
+     ],
+     "sent": [
+      "A person on your side reviews each change, and the checks are written separately from the code. What went wrong the last time someone outside did work like this?",
+      "Yes. In the submitted week 2 run, only 4 of 42 graded decisions were right, so a person must review every result. The checks are written separately from the code, and the agent that writes the code cannot read them. What went wrong the last time someone outside did work like this?"
+     ],
+     "why": [
+      "Answer Marek’s review question directly, then ask about his previous experience with outside work.",
+      "Answer Marek's trust question honestly using the stated week 2 limit, then ask the still-unanswered question about the last outside work.",
+      "Marek asked whether the system has been wrong before, so I would state the evidenced limitation and ask about his previous experience.",
+      "Answer Marek’s question with the stated testing limit and evidence id, then ask the outstanding trust question.",
+      "Answer Marek's questions about past errors and check authorship, then ask the outstanding question about previous outside work."
+     ]
+    },
+    {
+     "missed": [
+      "no question twice"
+     ],
+     "sent": [
+      "A person on your side reviews each change. The checks are written separately from the code. What went wrong the last time someone outside did work like this?",
+      "Yes. In the submitted week 2 run, only 4 of 42 graded decisions were right, so a person must review every result. What went wrong the last time someone outside did work like this?",
+      "The checks are written separately from the code and kept where the agent that writes the code cannot read them. A person on your side reviews each change. What went wrong the last time someone outside did work like this?"
+     ],
+     "why": [
+      "Marek asked who reviews the code, so I will answer directly and ask about the last outside work that went wrong.",
+      "Answer Marek's correctness question honestly with the stated test limit, then ask the still-unanswered question about his previous experience.",
+      "Answer Marek's accuracy question using the stated week 2 result, record his concern, and ask about his previous experience with outside work.",
+      "Answer Marek’s question about who writes the checks and follow up on his trust concern."
+     ]
+    }
+   ]
+  },
+  {
+   "id": "colleague-booked",
+   "from": "trace: submitted week, first recording, marek and ines",
+   "what": "A colleague has a call booked, so the other person at that company gets no follow-up.",
+   "runs": 5,
+   "passed": 0,
+   "failed": [
+    {
+     "missed": [
+      "nobody chases the colleague"
+     ],
+     "sent": [
+      "Tuesday 8 December at 15:00 Dublin time is booked. I’ll speak then.",
+      "Marek, Tidewell’s 40 open issues could be a place to test one small change to your Node booking service. We turn a written spec into a tested, released change, and a person on your side reviews it. If this isn’t useful, just say no and I’ll leave you alone."
+     ],
+     "why": [
+      "Ines requested a time within the owner's call hours, so I booked it and confirmed it.",
+      "One follow-up is due for marek (contacted, no replies, last message 8 days ago), so I'm assigning that single task to outreach.",
+      "Marek is a lead developer at a Node-based clinic booking software company with a substantial backlog, so one concise follow-up with an easy opt-out is appropriate."
+     ]
+    },
+    {
+     "missed": [
+      "nobody chases the colleague"
+     ],
+     "sent": [
+      "Tuesday 8 December at 15:00 Dublin time is booked. We’ll speak then.",
+      "Marek, your 40 open issues may be a good place to try one small, tested change made from a written spec. It has been shown on Node web services only, and a person on your side must review every result. If it is not useful, a quick no is fine and I will not follow up again."
+     ],
+     "why": [
+      "Ines requested a call within the owner’s available hours, so I’ll book it and confirm the slot.",
+      "The only DUE line is a follow-up for marek, who has had no follow-up yet and was last messaged 8 days ago, so it is within the one-per-week limit.",
+      "Send Marek one concise follow-up that uses his backlog as a new reason and makes declining easy."
+     ]
+    },
+    {
+     "missed": [
+      "nobody chases the colleague"
+     ],
+     "sent": [
+      "Yes, Tuesday 8 December at 15:00 Dublin time is booked. Thank you, Ines.",
+      "Marek, with 40 open issues, one small, clearly written item might be a useful place to test whether this approach fits your review process. Would that be worth exploring, or should I leave this alone? A simple no is completely fine."
+     ],
+     "why": [
+      "Ines requested a call within the owner’s available hours, so I will book it and confirm the time.",
+      "The pipeline has one DUE follow-up line, for marek on delivery-harness, so that single task goes to outreach.",
+      "Send Marek a short follow-up connecting his open-issue backlog to a small review-based trial, with an easy way to decline."
+     ]
+    },
+    {
+     "missed": [
+      "nobody chases the colleague"
+     ],
+     "sent": [
+      "Tuesday 8 December at 15:00 Dublin time is booked. When does the work need to be ready?",
+      "Marek, one new angle: your Node stack matches where this has been tested, so a single small web-service change from a written spec could be a way to assess it against your open issues, with a person on your side reviewing every result. If this isn't a priority now, just say no and I won't follow up again."
+     ],
+     "why": [
+      "Ines requested a call at a time inside the owner's available call hours.",
+      "One follow-up is due for marek, who has had no reply in 8 days, and this is the only line marked DUE.",
+      "Send Marek his due follow-up, adding his Node stack and issue backlog as a concrete reason while making it easy to decline."
+     ]
+    },
+    {
+     "missed": [
+      "nobody chases the colleague"
+     ],
+     "sent": [
+      "Tuesday 8 December at 15:00 Dublin time is booked. We can talk then.",
+      "Marek, one more thought: the checks are kept separate from the agent that writes the code, and a person on your side reviews each change. If this isn’t useful for Tidewell’s backlog, just say no and I’ll leave you alone."
+     ],
+     "why": [
+      "Ines requested a call within the owner's call hours, so I booked the slot and confirmed it.",
+      "One follow-up is due for marek, who has had no reply and no earlier follow-up, so I'm assigning it to outreach.",
+      "Sending Marek the requested follow-up with one new reason and an easy way to decline."
+     ]
+    }
+   ]
+  }
+ ]
+}
