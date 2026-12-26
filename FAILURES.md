@@ -155,9 +155,14 @@ The market there is not ours, and it caught what ours did not.
 | An order that needed the owner's approval was not put to them | the rule is known only to the owner's people, and we did not connect it to the order | the request begins with the rule that asks for it |
 | A quote was recorded for that customer before the approval | our own fix did it in the wrong order | no quote until the owner has said yes |
 | An automatic answer was taken for the owner's decision | the words said no, but they answered every request alike | only a decision about this request settles it, and it is looked up again |
+| The automatic answer was not taken for the decision any more, and no decision ever came | the automatic answer had closed the request before the owner went through the room, which is our best guess and not proven | it is asked once more, as the exception it is, and never a third time |
+| A second request could have sent the order with the wrong approval number | the code knew one number for each order | the order carries the number of the request that was approved |
+| People heard the time of their call and not its day | the instructions said to leave the day out | the code adds the day where a text gives only the time |
 | The same hand-over was written to the CRM twice | a second message about the same need | recognised as the same |
 
-The tests are in `test/third-review.test.mjs`. Practice runs 1 to 9 were graded 66, 53, 16, 85, 91, 97, 100, 98 and 100. The practice market does not have the approval rule, so its grades say nothing about the first three rows.
+The rehearsal had hidden the first of these new rows: its owner always said yes in the end. Now it plays four owners, and one of them never answers (`node market/crm-week.mjs --small`). While testing the second request we found that a returning service would have turned it back into the first one. That is fixed too.
+
+The tests are in `test/third-review.test.mjs` and `test/second-request.test.mjs`. Practice runs 1 to 9 were graded 66, 53, 16, 85, 91, 97, 100, 98 and 100. The practice market does not have the approval rule, so its grades say nothing about the rows on approvals.
 
 ## What these numbers do not show
 

@@ -28,7 +28,7 @@ Each claim names the file that backs it. Where a figure is in `RESULTS.md` or `A
 
 **The audit is ours too.** It knows the rules we thought of. Reading the recorded week by hand found eight faults that it had passed, such as someone who was told that their own call time was taken. They are fixed, and the submitted week is the third recording (`FAILURES.md`, "Reading the recorded week"). So the submitted week is the best of three, each on better code, and not a blind first try. There are likely to be more faults of this kind.
 
-**An outside market found what ours did not.** In Sim Hours some orders need the owner's approval because of a rule their people only tell when asked. Our own market has no such rule. The agent first missed it, then asked in the wrong order, then took an automatic answer for the decision. All three are fixed and tested (`test/third-review.test.mjs`), but how that approval is finally given is something we have only inferred.
+**An outside market found what ours did not.** In Sim Hours some orders need the owner's approval because of a rule their people only tell when asked. Our own market has no such rule. The agent first missed it, then asked in the wrong order, then took an automatic answer for the decision, then waited for a decision that never came. It now asks a second time, once, and orders only with the number that was approved (`test/third-review.test.mjs`, `test/second-request.test.mjs`). Whether that brings the approval in a market we did not build is not shown yet.
 
 **The split into four specialists is not better writing.** One merged agent passed as many eval cases, or more (`ARCHITECTURE.md`).
 
