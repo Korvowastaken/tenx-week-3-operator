@@ -16,6 +16,8 @@ import { announce } from '../viewer/server.mjs';
 const ROOT = path.join(import.meta.dirname, '..'), HOUR = 3600000, DAY = 24 * HOUR;
 
 export async function salesWeek({ out, days = 28, model, capUsd = 1.5, workers = 16, script = parse(fs.readFileSync(path.join(import.meta.dirname, 'owner-script.yaml'), 'utf8')), people = loadPeople(), say = () => {}, onStart = () => {} }) {
+  // Read at the start, because the code may be committed again while a long run plays.
+  const commit = (() => { try { return execFileSync('git', ['-C', ROOT, 'describe', '--always', '--dirty'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim(); } catch { return 'unknown'; } })();
   fs.mkdirSync(path.join(out, 'traces'), { recursive: true }); fs.mkdirSync(path.join(out, 'memory'), { recursive: true });
   const reg = fs.mkdtempSync(path.join(os.tmpdir(), 'week-')); fs.cpSync(path.join(ROOT, 'registry'), reg, { recursive: true });
   const file = path.join(reg, 'operator.db'), registry = openRegistry(reg), crashes = script.crashes.map(c => ({ ...c })), told = [], decisions = [], restarts = [];
@@ -69,7 +71,6 @@ export async function salesWeek({ out, days = 28, model, capUsd = 1.5, workers =
     }
   }
   const by = (sql, ...a) => Object.fromEntries(store.all(sql, ...a).map(r => [r.k, r.v])), result = audit({ market, store, prices });
-  const commit = (() => { try { return execFileSync('git', ['-C', ROOT, 'describe', '--always', '--dirty'], { encoding: 'utf8' }).trim(); } catch { return 'unknown'; } })();
   const summary = { commit, days, people: people.length, teams: new Set(people.map(p => p.team)).size, goal: registry.owner().goal, ...result, restarts, decisions, prices,
     usd: { total: real, by_agent: by("SELECT agent k, round(sum(usd),6) v FROM traces WHERE usd>0 GROUP BY agent"), by_day: by("SELECT substr(at,1,10) k, round(sum(usd),6) v FROM traces WHERE usd>0 GROUP BY k") }, model_calls: calls, model_errors: errors,
     policy: by("SELECT json_extract(detail,'$.tier') k, count(*) v FROM traces WHERE step='policy' GROUP BY k"), refused: store.all("SELECT at,agent,task,json_extract(detail,'$.tool') tool,json_extract(detail,'$.why') why FROM traces WHERE step='policy' AND json_extract(detail,'$.tier')='never'").map(r => ({ ...r, why: JSON.parse(r.why) })),

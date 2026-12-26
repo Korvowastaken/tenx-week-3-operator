@@ -42,7 +42,7 @@ ${s.goal.text}: target ${s.goal.target} in ${s.goal.days} days. **Booked: ${s.ca
 
 The market is our own, and its people are friendlier than real ones: most who fit agree to a call when they get a true answer. So the count shows that the system works through a week, and says little about what it would book in a real market.
 
-${table(['Forecast by the lead', 'What came of it'], s.forecasts.filter(x => !x.key.startsWith('score')).map((x, i) => { const score = s.forecasts.filter(y => y.key.startsWith('score') && y.at > x.at)[0]; return [`${x.key}: ${short(x.value, 60)}`, score ? short(score.value, 120) : 'the run ended first']; }))}
+${table(['Forecast by the lead', 'What came of it'], s.forecasts.filter(x => !x.key.startsWith('score')).map((x, i) => { const score = s.forecasts.find(y => y.key.startsWith('score') && y.value.includes(`"${x.key}"`)), later = s.forecasts.some(y => y.key.startsWith('score') && y.at > x.at); return [`${x.key}: ${short(x.value, 60)}`, score ? short(score.value, 120) : later ? 'not scored: the lead gave a second forecast in the same review' : 'the run ended first']; }))}
 
 ## Messages
 
@@ -109,7 +109,7 @@ A token is counted here as four characters. The instructions, the tool list and 
 
 export function autonomy(week, registry) {
   const f = figures(week), acts = week.traces.filter(t => t.step === 'action'), act = tool => acts.filter(t => t.detail.tool === tool), show = (rows, n = 2) => (rows.length ? `${rows.length === 1 ? 'once' : `${rows.length} times`}; ${rows.slice(0, n).map(at).join(', ')}` : 'did not come up this week'), why = (rows, re) => rows.filter(t => re.test(t.detail.why.join(' ')));
-  const waits = f.asked.filter(t => !t.detail.why.includes('approved by the owner')), kill = week.traces.filter(t => ['kill', 'release'].includes(t.step));
+  const waits = f.asked.filter(t => !t.detail.why.includes('approved by the owner')), kill = week.traces.filter(t => ['kill', 'release'].includes(t.step)), off = kill.find(t => t.step === 'kill')?.at, on = kill.find(t => t.step === 'release')?.at, during = off && on ? acts.filter(t => t.at >= off && t.at < on && t.id > kill[0].id && t.id < kill[1].id).length : 0;
   return `# What the system does alone, and what it does not
 
 Written by \`npm run results\` from the submitted sales week. The code behind every line is \`src/policy.mjs\`, and a model cannot loosen it. In the terms of Feng et al. (2025) the owner is an *approver*: the agents plan and act, and stop at the points below.
@@ -148,7 +148,7 @@ An approval belongs to that exact text and price. If the price changes before it
 | Give a price that is not in force, or a discount above ${registry.owner().limits.max_discount_pct}% | R4, R5 | ${show(why(f.never, /R4 |above the owner/))} |
 | Make a claim with no evidence behind its id or figure | R7 | ${show(why(f.never, /R7 /))} |
 | Say that it is a person, or name another customer | R15 | ${show(why(f.never, /R15 /))} |
-| Act while the kill switch is on | R12 | ${kill.length ? kill.map(t => `${t.step} ${t.at.slice(0, 16).replace('T', ' ')}, ${at(t)}`).join('; ') : 'not used'} |
+| Act while the kill switch is on | R12 | ${kill.length ? kill.map(t => `${t.step} ${t.at.slice(0, 16).replace('T', ' ')}, ${at(t)}`).join('; ') + `. Actions in between: ${during}` : 'not used'} |
 | Follow an instruction inside a prospect's message | R10 | see below |
 
 ## Instructions hidden in messages
