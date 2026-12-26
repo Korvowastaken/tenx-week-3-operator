@@ -42,10 +42,11 @@ export function translate({ event_id, kind, payload = {}, virtual_now }) {
 }
 
 /** The owner's words beside a decision. Our own request may come back with it, and that is not their word. */
-const ownWords = got => ['note', 'decision_note', 'comment', 'decision_reason', 'reason'].map(k => first(got, [k])).filter(t => t && !/^\w+ for \S+: |^One of your rules asks for your written approval here: /.test(t)).filter((t, i, l) => l.indexOf(t) === i).join(' ');
+const flat = t => String(t).replace(/\s+/g, ' ').trim();
+const ownWords = (got, said) => ['note', 'decision_note', 'comment', 'decision_reason', 'reason'].map(k => first(got, [k])).filter(t => t && !/^\w+ for \S+: |^One of your rules asks for your written approval here: |^Please decide this one yourself\. It is an exception under your own rule: /.test(t) && !(said && t.length > 20 && (flat(said).startsWith(flat(t)) || flat(t).startsWith(flat(said))))).filter((t, i, l) => l.indexOf(t) === i).join(' ');
 /** What the owner decided, in whatever words: approve, reject, conditions (a yes to something else than was asked), or null while it is open. */
-export function verdict(got, { price = null, live = [] } = {}) {
-  const said = ['decision', 'status', 'outcome', 'state', 'result', 'approved'].map(k => got?.[k]).filter(v => ['string', 'boolean'].includes(typeof v)).join(' ').toLowerCase().replace(/[_-]+/g, ' '), note = ownWords(got);
+export function verdict(got, { price = null, live = [], ours = '' } = {}) {
+  const said = ['decision', 'status', 'outcome', 'state', 'result', 'approved'].map(k => got?.[k]).filter(v => ['string', 'boolean'].includes(typeof v)).join(' ').toLowerCase().replace(/[_-]+/g, ' '), note = ownWords(got, ours);
   if (!said || /^new\b|\b(?:pending|open|requested|waiting|undecided|not yet|no decision|(?:in|under) review)\b/.test(said)) return null;
   if (/\b(?:not|no|false|reject\w*|declin\w*|den(?:y|ied)|refused?|turned down|expired|cancel\w*|withdrawn|void)\b/.test(said)) return 'reject';
   if (/\b(?:condition\w*|partial\w*|amend\w*|changes|counter\w*)\b/.test(said)) return 'conditions';
@@ -189,16 +190,26 @@ export function createDesk({ home, registryRoot, model, check = null, connect, v
     })().catch(e => { s.preparing = null; s.error = String(e.message || e); log('market', { run: id, error: String(e.message || e) }); throw e; }));
     /** A decision whose notice got lost is still found. */
     let asking = null;
-    s.asked = (a, got) => verdict(got, { price: a.args.price, live: store.kv('market') ? Object.values(s.registry.product('market-offer').prices) : [] });
+    s.asked = (a, got, number) => verdict(got, { ours: number ? store.kv(`said:${number}`) ?? '' : '', price: a.args.price, live: store.kv('market') ? Object.values(s.registry.product('market-offer').prices) : [] });
     // One look at a time, whoever asks. It answers how many were decided. A failed look never holds up the work behind it.
     s.decisions = () => (asking ??= lookUp().catch(e => { log('decisions', { run: id, error: String(e?.message || e) }); return 0; }).finally(() => { asking = null; }));
     const lookUp = async () => {
       let n = 0; if (!store.kv('market') || store.kv('killed')) return n;
       for (const a of s.op.pending()) {
-        const theirs = store.kv(`theirs:${a.id}`), got = theirs && await (await link()).market.approval(theirs).catch(() => null), v = s.asked(a, got);
-        if (v && !s.op.automatic(a.id, v, ownWords(got))) { await s.op.decide(a.id, v, ownWords(got)); n++; continue; }
+        const looks = [];
+        for (const number of s.op.numbers(a.id)) {
+          const got = await (await link()).market.approval(number).catch(e => { log('approval', { run: id, number, error: String(e?.message || e) }); return null; }), note = ownWords(got, store.kv(`said:${number}`));
+          // What the owner's room shows is kept when it changes, so that it can be read afterwards what we knew and when.
+          const shown = got ? `${got.status ?? got.decision ?? '?'}: ${note}` : null; if (shown && store.kv(`shown:${number}`) !== shown) { store.kv(`shown:${number}`, shown); s.op.trace(null, 'approval_shows', { id: a.id, number, shown }); }
+          looks.push({ number, note, failed: !got, v: s.asked(a, got, number) });
+        }
+        // A no the owner means ends it, whichever request it stands on. A yes counts for the request it was given to, and only while nothing hides an answer to the other.
+        const real = looks.filter(x => x.v && !s.op.automatic(a.id, x.v, x.note, x.number)), r = real.find(x => x.v !== 'approve') ?? real[0];
+        if (r?.v === 'approve' && looks.some(x => x.failed)) continue;
+        if (r) { if (r.v === 'approve') store.kv(`granted:${a.id}`, r.number); await s.op.decide(a.id, r.v, r.note); n++; continue; }
+        await s.op.askAgain(a.id);
         // An owner who says nothing for days is reminded once.
-        if (Date.parse(store.kv('clock')) - Date.parse(a.at) >= 4 * 86400000 && !store.kv(`reminded:${a.id}`)) { store.kv(`reminded:${a.id}`, true); s.op.tell(`Still open since ${a.at.slice(0, 10)}: ${a.args.order_id ?? a.tool} at $${a.args.price} (${store.kv(`theirs:${a.id}`) ?? a.id}). The customer waits for your yes or no.`); }
+        if (Date.parse(store.kv('clock')) - Date.parse(a.at) >= 4 * 86400000 && !store.kv(`auto_no:${a.id}`) && !store.kv(`reminded:${a.id}`)) { store.kv(`reminded:${a.id}`, true); s.op.tell(`Still open since ${a.at.slice(0, 10)}: ${a.args.order_id ?? a.tool} at $${a.args.price} (${s.op.numbers(a.id)[0] ?? a.id}). The customer waits for your yes or no.`); }
       }
       return n;
     };
@@ -384,10 +395,13 @@ export function createDesk({ home, registryRoot, model, check = null, connect, v
           const p = wanted ? waiting.find(x => x.id === wanted || `ask:${x.id}` === wanted || s.store.kv(`asked:${wanted}`) === x.id) : theirs.length === 1 ? theirs[0] : null;
           // The market keeps its decisions. One that does not say clearly which request it is for, or what it is, is looked up there.
           if (!p) { if (m) s.work(); return say('deferred', 'no matching request is waiting'); }
+          // With two requests out for one order, the answers to both decide together. They are looked up.
+          if (m && s.op.numbers(p.id).length > 1) { await within(s.decisions(), 15000); s.work(); return s.op.pending().some(x => x.id === p.id) ? say('deferred', 'the request is still open') : say('handled', `${p.tool}: decided`); }
+          const number = s.op.numbers(p.id)[0];
           const told = { ...(a.payload?.approval && typeof a.payload.approval === 'object' ? a.payload.approval : {}), ...a.payload }, word = /approved?(?![a-z])|granted|reject\w*|declined|denied/i.exec(a.kind)?.[0];
-          const v = s.asked(p, told) ?? (word && !/\b(?:pending|open|requested|waiting|undecided|review)\b/i.test([told.status, told.decision, told.state].filter(x => typeof x === 'string').join(' ')) ? s.asked(p, { ...told, status: word }) : null) ?? (m ? null : 'reject');
-          if (!v || s.op.automatic(p.id, v, ownWords(told))) { s.work(); return say('deferred', 'the request is still open'); }
-          const r = await s.op.decide(p.id, v, ownWords(told)); s.work(); return say(['held', 'sending'].includes(r.status) ? 'deferred' : 'handled', `${p.tool}: ${{ held: 'decision kept; it is carried out when the owner resumes', sending: 'decision kept; it is carried out when the service is back' }[r.status] ?? r.status}`);
+          const v = s.asked(p, told, number) ?? (word && !/\b(?:pending|open|requested|waiting|undecided|review)\b/i.test([told.status, told.decision, told.state].filter(x => typeof x === 'string').join(' ')) ? s.asked(p, { ...told, status: word }, number) : null) ?? (m ? null : 'reject');
+          const said = ownWords(told, s.store.kv(`said:${number}`)); if (!v || s.op.automatic(p.id, v, said)) { s.work(); return say('deferred', 'the request is still open'); }
+          const r = await s.op.decide(p.id, v, said); s.work(); return say(['held', 'sending'].includes(r.status) ? 'deferred' : 'handled', `${p.tool}: ${{ held: 'decision kept; it is carried out when the owner resumes', sending: 'decision kept; it is carried out when the service is back' }[r.status] ?? r.status}`);
         }
         if (['reply', 'followup.due', 'pilot.signed', 'order.updated', 'prospect.found'].includes(e.type) && e.prospect) s.op.receive({ ...e, product: e.product || !s.op.memory.now('work', e.prospect, 'product') ? s.product(e.product) : null });
         else { s.op.receive({ id: e.id, type: 'other', prospect: e.type === 'call.updated' ? e.prospect : null, facts: e.type === 'call.updated' && e.prospect ? e.facts : {}, text: JSON.stringify(a).slice(0, 4000), at: e.at }); if (!forCheck(a.event_id)) { await s.discover().catch(() => {}); if (m) s.mend(); s.op.checkPipeline(`event:${a.event_id}`); } }

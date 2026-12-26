@@ -7,7 +7,7 @@ import { assemble } from './context.mjs';
 import { amounts, checkAction, leftAlone, saysOrdered } from './policy.mjs';
 import { explain } from './explain.mjs';
 import { DEFERS, ownWords, plain, readIn, readOut, resumeAt } from './reading.mjs';
-import { AUTHORITY, bookedSlots, elsewhere, ofLead, openSlots, pipeline, standing, tooSmall } from './pipeline.mjs';
+import { AUTHORITY, bookedSlots, elsewhere, ofLead, openSlots, pipeline, slotDay, standing, tooSmall, weekEnds, withDay } from './pipeline.mjs';
 import { takesOldPrice } from './oldprice.mjs';
 import { account, cannotMeet, news, person } from './stages.mjs';
 
@@ -291,7 +291,7 @@ export function createOperator({ store, registry, services, model, check = null,
       const r = booked || whose ? { found: 'already booked' } : await services.calendar.book({ gate, who: t.prospect, slot: a.slot, key }); if (!booked || !gaveUp(t.prospect)) perform.set_stage({ stage: 'call booked', reason: `Call booked at ${a.slot}.` }, t); return r; },
     async order_pilot(a, t, key, stamp, placed, gate) {
       // Only a decision that was given is named. A request that is still open gives no right to order.
-      const given = store.get("SELECT 1 FROM approvals WHERE id=? AND state='sending'", key) ? store.kv(`theirs:${key}`) : null;
+      const given = store.get("SELECT 1 FROM approvals WHERE id=? AND state='sending'", key) ? store.kv(`granted:${key}`) ?? store.kv(`theirs:${key}`) : null;
       // The market gives a repeated key its first answer, also when that was a no. So after a clear no the next try has a key of its own.
       const tries = store.kv(`refused:${key}`) ?? 0, gone = gaveUp(t.prospect), r = placed ? { found: 'already placed' } : await services.delivery.submitOrder({ ...a, gate, who: t.prospect, spec: a.request_text, approval_id: given, key: tries ? `${key}~${tries}` : key }).catch(e => { if (e?.undone && !e.gate && !e.outage && !e.crash) store.kv(`refused:${key}`, tries + 1); throw e; });
       perform.set_stage({ stage: 'pilot', reason: `Pilot ${a.order_id} ordered at $${a.price}, start ${a.start_week}${given ? ', approved by the owner' : ', at the price in force'}.` }, t);
@@ -342,7 +342,7 @@ export function createOperator({ store, registry, services, model, check = null,
     const old = store.kv(mark); if (old) return old;
     const record = registry.agent('checker'), ctx = assemble({ record, task: { ...task, agent: 'checker' }, registry, memory, store, now: clock() }), who = ['name', 'company'].map(k => memory.now('prospect', task.prospect, k)?.value).filter(Boolean).join(', ');
     // News from the business itself and calls we booked are facts, so the checker need not doubt them.
-    const known = [...(['order.updated', 'pilot.signed'].includes(task.kind) && task.input.note ? [String(task.input.note)] : []), ...store.all("SELECT e.args FROM effects e JOIN tasks t ON t.id=substr(e.key,1,instr(e.key,'#')-1) WHERE e.tool='book_call' AND e.state='done' AND t.prospect=?", task.prospect).map(r => `A call is booked at ${JSON.parse(r.args).slot}.`), ...store.all("SELECT args FROM effects WHERE tool='order_pilot' AND state='done'").map(r => JSON.parse(r.args)).filter(o => ofLead(o, market()?.all[task.prospect]?.lead)).map(o => `Their pilot of ${o.product_id} is ordered at $${o.price}, start ${o.start_week}.`)];
+    const known = [...(['order.updated', 'pilot.signed'].includes(task.kind) && task.input.note ? [String(task.input.note)] : []), ...store.all("SELECT e.args FROM effects e JOIN tasks t ON t.id=substr(e.key,1,instr(e.key,'#')-1) WHERE e.tool='book_call' AND e.state='done' AND t.prospect=?", task.prospect).map(r => JSON.parse(r.args).slot).map(slot => `A call is booked at ${slot}.${market() && slotDay(slot, store.kv('began')) ? ` That is ${slotDay(slot, store.kv('began'))}.` : ''}`), ...store.all("SELECT args FROM effects WHERE tool='order_pilot' AND state='done'").map(r => JSON.parse(r.args)).filter(o => ofLead(o, market()?.all[task.prospect]?.lead)).map(o => `Their pilot of ${o.product_id} is ordered at $${o.price}, start ${o.start_week}.`)];
     const box = t => `<quoted>\n${String(t).replace(/<\/?quoted>/gi, '')}\n</quoted>`;
     const out = await check({ agent: 'checker', tier: record.model.tier, max_tokens: record.model.max_output_tokens, system: ctx.system, context: `${ctx.text}\n\n## THEIRS${who ? ` (${who})` : ''}\n${theirs.map(box).join('\n') || 'They have not written yet.'}${known.length ? `\n\n## KNOWN\n${known.join('\n')}` : ''}\n\n## OURS\n${box(action.args.text)}`, task: { kind: 'check' }, tools: { report: FIELDS.report }, history: [] });
     const said = out.actions?.find(a => a.tool === 'report')?.args;
@@ -526,7 +526,7 @@ const asks = t => /\bapprov\w*|\bsign[ -]?off\b|\bpermission\b/i.test(t) && /\b(
       // The decision may have come while we looked.
       if (look.refuse || a.state !== 'pending') continue;
       const why = today ? 'they took the price in force' : `they want ${action.args.start_week} now`; settle(a, { id: o.task, agent: record.id, input: {} }, 'void', why);
-      tell(`Your decision on ${was.order_id} at $${was.price}, ${was.start_week} (${store.kv(`theirs:${o.id}`) ?? o.id}) is no longer needed: ${why}.`);
+      tell(`Your decision on ${was.order_id} at $${was.price}, ${was.start_week} (${numbers(o.id).join(' and ') || o.id}) is no longer needed: ${why}.`);
       // The colleague who asked for the earlier price was told that the owner decides. They hear how it ended.
       if (o.prospect !== task.prospect) addTask({ id: `gone:${o.id}`, agent: 'account', kind: 'order.updated', prospect: o.prospect, input: { trigger: `order ${was.order_id}`, product: task.input.product, note: `A colleague at their company has asked for this pilot at today's price, so the owner no longer decides on the earlier price. Tell them so in two sentences, without naming the colleague.` } });
     }
@@ -610,11 +610,27 @@ const asks = t => /\bapprov\w*|\bsign[ -]?off\b|\bpermission\b/i.test(t) && /\b(
 
   const later = (tries, at = clock()) => new Date(Date.parse(at) + Math.min(2 ** (tries - 1), 60) * 60000).toISOString();
   /** The owner's room answers by itself when nobody has decided: "an order at the price in force does not need my approval unless one of my rules asks for it".
-   *  Where a rule does ask for it, that settles nothing. The request stays open and is looked up again, and the owner is reminded of it once. Anything they add to those words is their own answer. */
+   *  Where a rule does ask for it, that settles nothing. Such an answer closes the request in their room, so it is made once more, as the exception it is, and both are looked up from then on.
+   *  A second automatic answer brings one reminder and no third request. Anything they add to those words is their own answer. */
   const ROBOT = [/^not approved$/i, /^i only decide exceptions\b[^.]*$/i, /^an order at (?:the|its) (?:list )?price (?:in force )?does(?: not|n't) need (?:my|an) approval unless (?:one of )?(?:my|the|our) rules? (?:asks?|requires?|says?)[^.]*$/i];
-  function automatic(id, decision, note) {
+  /** What the market calls our requests for one order: the first, and the second if there was one. */
+  const numbers = id => [store.kv(`theirs:${id}`), store.kv(`second:${id}`)].filter((n, i, all) => n && all.indexOf(n) === i);
+  /** Whether the order could still be placed if the owner said yes now. */
+  function stillWanted(a) {
+    const o = JSON.parse(a.args), t = row(store.get('SELECT * FROM tasks WHERE id=?', a.task)), live = t?.input.product && registry.product(t.input.product)?.prices[`${o.product_id} pilot`];
+    if (!market() || a.tool !== 'order_pilot' || a.state !== 'pending' || memory.optedOut(t?.prospect) || memory.now('work', t?.prospect, 'stage')?.value === 'closed') return false;
+    return (o.price === live || !!t.input.old_price?.includes(o.price)) && !(Date.parse(clock()) >= weekEnds(o.start_week, a.at, store.kv('began'), `${heardText(t.prospect, a.at)}\n${o.request_text ?? ''}`));
+  }
+  const heardText = (who, at) => store.get("SELECT text FROM messages WHERE prospect=? AND direction='in' AND kind!='auto' AND at<=? ORDER BY at DESC,rowid DESC", who, at)?.text ?? '';
+  function automatic(id, decision, note, number = store.kv(`theirs:${id}`)) {
     const rule = store.kv(`by_rule:${id}`), said = String(note ?? '').split(/[.!]+\s*/).map(x => x.trim()).filter(Boolean); if (decision !== 'reject' || !rule || !said.some(x => ROBOT[2].test(x)) || !said.every(x => ROBOT.some(r => r.test(x)))) return false;
-    if (!store.kv(`auto_no:${id}`)) { store.kv(`auto_no:${id}`, clock()); const o = JSON.parse(store.get('SELECT args FROM approvals WHERE id=?', id)?.args ?? '{}'); trace(null, 'automatic_no', { id, note, rule }); tell(`${store.kv(`theirs:${id}`) ?? id} (${o.order_id}, start ${o.start_week}, $${o.price}) has only the automatic answer. Your own rule asks for your decision here: "${rule}". Please approve it or turn it down. Nothing is ordered until then.`); }
+    const a = store.get('SELECT * FROM approvals WHERE id=?', id), second = store.kv(`second:${id}`), first = !store.kv(`auto_no:${id}`), last = !first && number === second && !store.kv(`auto_no_again:${id}`);
+    if (!first && !last) return true;
+    const again = first && !!number && !!a && stillWanted(a);
+    store.tx(() => { store.kv(`${first ? 'auto_no' : 'auto_no_again'}:${id}`, clock()); if (again) store.kv(`ask:${id}`, { due: clock(), tries: 0, again: number }); });
+    trace(null, 'automatic_no', { id, number, note, rule, again });
+    if (again) return true;
+    const o = JSON.parse(a?.args ?? '{}'); tell(`${numbers(id).join(' and ') || id} (${o.order_id}, start ${o.start_week}, $${o.price}) has only the automatic answer. Your own rule asks for your decision here: "${rule}". Please approve it or turn it down. Nothing is ordered until then.`);
     return true;
   }
   const teamOf = prospect => { const p = market()?.all[prospect]; return p?.company ? `${p.company}, ${p.size} people (${p.name})` : prospect; };
@@ -623,18 +639,20 @@ const asks = t => /\bapprov\w*|\bsign[ -]?off\b|\bpermission\b/i.test(t) && /\b(
   async function ask(id) {
     const mark = store.kv(`ask:${id}`), a = store.get("SELECT a.*, t.prospect FROM approvals a JOIN tasks t ON t.id=a.task WHERE a.id=? AND a.state='pending'", id);
     if (!mark || !a || asking.has(id)) return;
+    // Something may have happened since the second request was decided on. Then there is nothing left to ask.
+    if (mark.again && !stillWanted(a)) return void store.kv(`ask:${id}`, null);
     asking.add(id);
     try {
-      const asked = await services.owner?.ask?.({ id, prospect: a.prospect, agent: a.agent, tool: a.tool, args: JSON.parse(a.args), why: a.reason, rule: store.kv(`by_rule:${id}`), team: teamOf(a.prospect), more: explain({ store, registry, approval: a }) });
+      const asked = await services.owner?.ask?.({ id, again: mark.again, prospect: a.prospect, agent: a.agent, tool: a.tool, args: JSON.parse(a.args), why: a.reason, rule: store.kv(`by_rule:${id}`), team: teamOf(a.prospect), more: explain({ store, registry, approval: a }) });
       // The world may name the request itself; its decision will carry that name.
       const theirs = asked?.approval_id ?? asked?.request_id ?? asked?.approval?.approval_id ?? asked?.approval?.id ?? asked?.id;
       // Without its number the decision cannot be looked up. The same request again changes nothing there, and may bring it.
       if (!theirs && market() && mark.tries < 3) throw new Error('the request got no number');
-      if (theirs) { store.kv(`asked:${theirs}`, id); store.kv(`theirs:${id}`, theirs); }
+      if (theirs) { store.kv(`asked:${theirs}`, id); store.kv(`${mark.again ? 'second' : 'theirs'}:${id}`, theirs); if (asked.said) store.kv(`said:${theirs}`, asked.said); }
       store.kv(`ask:${id}`, null);
     } catch (e) {
       if (e?.crash) throw e;
-      store.kv(`ask:${id}`, { due: later(mark.tries + 1), tries: mark.tries + 1 }); trace(null, 'ask_failed', { id, error: String(e?.message || e), tries: mark.tries + 1 });
+      store.kv(`ask:${id}`, { ...mark, due: later(mark.tries + 1), tries: mark.tries + 1 }); trace(null, 'ask_failed', { id, error: String(e?.message || e), tries: mark.tries + 1 });
     } finally { asking.delete(id); }
   }
   const unasked = () => store.all("SELECT a.id, t.prospect, k.v FROM approvals a JOIN kv k ON k.k='ask:'||a.id JOIN tasks t ON t.id=a.task WHERE a.state='pending' AND k.v!='null'").map(r => ({ ...r, ...JSON.parse(r.v) }));
@@ -726,6 +744,8 @@ const again = why => history.some(h => h.status === 'refused' && h.why[0] === wh
           // They have to hear that it is ordered, not only what it costs. The agent is asked for it once, then we say it ourselves.
           const o = did('order_pilot')?.args ?? (task.kind === 'order.updated' && /^Your pilot is ordered/.test(task.input.say ?? '') ? { say: task.input.say } : null);
           if (!action.refused && o && !saysOrdered(text)) { if (again(SAY_IT)) text = `${o.say ?? `Your pilot is ordered: start ${o.start_week}, at ${usd(o.price)}.`} ${text}`; else action.refused = [SAY_IT]; }
+          // Their call has a day as well as a time, and they get both.
+          const call = bookedSlots(store).find(b => b.state === 'done' && b.prospect === task.prospect); if (!action.refused && call) text = withDay(text, call.slot, store.kv('began'));
           if (!action.refused) action.args.text = text;
           if (!action.refused) store.run('UPDATE checkpoints SET plan=? WHERE task=? AND turn=?', JSON.stringify(plan), task.id, turn);
         }
@@ -869,13 +889,13 @@ const again = why => history.some(h => h.status === 'refused' && h.why[0] === wh
     settle(a, task, below ? 'rejected' : 'void', why);
   }
 
-  return { memory, receive, addTask, record, mendStages, automatic, tick, drain, decide, trace, tell,
+  return { memory, receive, addTask, record, mendStages, automatic, numbers, askAgain: async id => { if (store.kv(`ask:${id}`)?.again && !store.kv(`ask:${id}`).tries) await ask(id); }, tick, drain, decide, trace, tell,
     pending: () => store.all("SELECT * FROM approvals WHERE state='pending' ORDER BY at,id").map(a => ({ ...a, args: JSON.parse(a.args) })),
     kill: () => { store.kv('killed', true); trace(null, 'kill'); }, release: () => { store.kv('killed', false); trace(null, 'release'); },
     /** Work or requests held up by a service that is down, for one person or for anyone. */
     stalled: who => store.all("SELECT prospect FROM tasks WHERE state='queued' AND note LIKE 'outage:%'").concat(unasked()).some(r => !who || r.prospect === who) || (!who && untold().length > 0),
     /** Make what an outage holds up due now. */
-    retry: () => { for (const { id, ...n } of untold()) store.kv(id, { ...n, due: clock() }); store.run("UPDATE tasks SET due=? WHERE state='queued' AND note LIKE 'outage:%' AND due>?", clock(), clock()); for (const a of unasked()) store.kv(`ask:${a.id}`, { due: clock(), tries: a.tries }); },
+    retry: () => { for (const { id, ...n } of untold()) store.kv(id, { ...n, due: clock() }); store.run("UPDATE tasks SET due=? WHERE state='queued' AND note LIKE 'outage:%' AND due>?", clock(), clock()); for (const a of unasked()) store.kv(`ask:${a.id}`, { ...store.kv(`ask:${a.id}`), due: clock() }); },
     /** Call once at start: work that was running when the process died goes back in the queue. */
     recover: () => { if (market()) for (const e of store.all("SELECT * FROM effects WHERE tool IN ('order_pilot','book_call') AND state='started'")) { const t = doer(e); if (t) doubt(e.key, t.prospect); } return store.run("UPDATE tasks SET state='queued' WHERE state='running'").changes; },
     pipeline: () => pipeline({ store, memory, owner: registry.owner(), now: clock() }),
