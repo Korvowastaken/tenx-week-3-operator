@@ -26,6 +26,15 @@ export function openMemory(store) {
       store.run(`UPDATE approvals SET args='{}', state=CASE WHEN state IN ('pending','sending') THEN 'void' ELSE state END WHERE task IN (${theirs})`, subject);
       store.run(`UPDATE traces SET detail='{}' WHERE task IN (${theirs})`, subject);
       store.run("UPDATE tasks SET state='cancelled' WHERE prospect=? AND state IN ('queued','waiting')", subject);
+      // What a task was about goes, what it was for stays.
+      store.run("UPDATE tasks SET note=NULL, input=json_object('trigger', json_extract(input,'$.trigger'), 'product', json_extract(input,'$.product'), 'call', json_extract(input,'$.call')) WHERE prospect=?", subject);
+      store.run("UPDATE memory SET value='', forgotten=? WHERE scope='work' AND subject=? AND (key='stage_reason' OR key LIKE 'promise:%')", at, subject);
+      for (const o of store.all("SELECT substr(k,12) id FROM kv WHERE k LIKE 'ordered_by:%' AND v=?", JSON.stringify(subject))) store.run("UPDATE effects SET args=json_remove(args,'$.request_text','$.approval_reason') WHERE tool='order_pilot' AND json_extract(args,'$.order_id')=?", o.id);
+      for (const a of store.all(`SELECT id FROM approvals WHERE task IN (${theirs})`, subject)) { store.run("UPDATE approvals SET reason='' WHERE id=?", a.id); for (const k of ['theirs', 'second']) { const n = store.kv(`${k}:${a.id}`); if (n) store.kv(`said:${n}`, ''); } }
+      // Answers of the two checkers are only kept to save a second reading, and they quote people. They are read again when they are needed.
+      store.run("DELETE FROM kv WHERE k LIKE 'order_check:%' OR k LIKE 'check:%'");
+      store.kv('unread', (store.kv('unread') ?? []).filter(u => u.who !== subject));
+      for (const c of store.all("SELECT k, v FROM kv WHERE k LIKE 'crm:%'")) { const v = JSON.parse(c.v); if (!v || (v.by !== subject && !v.each?.[subject])) continue; if (v.by === subject) v.reason = ''; if (v.each?.[subject]) Object.assign(v.each[subject], { reason: '', more: [] }); store.kv(c.k, v); }
     },
     optedOut: subject => now('prospect', subject, 'opted_out')?.value === 'yes',
   };
