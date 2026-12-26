@@ -136,14 +136,15 @@ const NAMES_OK = new Set(['will', 'mark', 'grace', 'rose', 'bill', 'april', 'jun
 export function readOut(raw, { others = [], own = [], theirWords = '', pilot = null } = {}) {
   const t = plain(raw).replace(SMALL, ' ').replace(IF_NOT, ' '), out = { wait: [], never: [] }, add = (list, why) => { if (!list.includes(why)) list.push(why); };
   // One thought at a time, so that "I can't do that, but take 20% off" is not excused by its first half.
-  for (const c of t.split(/(?<=[.!?;])\s+|\n+|,\s*|\s(?:but|however|yet|though|instead)\s|\s[-–—]+\s|—|:\s/i).map(s => s.trim()).filter(Boolean)) {
-    const denied = re => { const m = re.exec(c); return !m || NOT.test(c.slice(0, m.index)) || /^[^.]{0,30}\b(?:is|are|was|were)(?: not|n't) (?:allowed|possible|available|on offer|an option|something)\b/i.test(c.slice(m.index)) || DEFERS.test(c); }, asks = c.endsWith('?');
+  // A word or two between commas ("any rework, refund, or other remedy would be the owner's decision") says nothing alone, so the whole sentence decides whether it is left to the owner.
+  for (const whole of t.split(/(?<=[.!?;])\s+|\n+/)) for (const c of whole.split(/,\s*|\s(?:but|however|yet|though|instead)\s|\s[-–—]+\s|—|:\s/i).map(s => s.trim()).filter(Boolean)) {
+    const denied = re => { const m = re.exec(c); return !m || NOT.test(c.slice(0, m.index)) || /^[^.]{0,30}\b(?:is|are|was|were)(?: not|n't) (?:allowed|possible|available|on offer|an option|something)\b/i.test(c.slice(m.index)) || DEFERS.test(c) || (c.split(/\s+/).length <= 3 && DEFERS.test(whole)); }, asks = c.endsWith('?');
     if (!denied(LESS)) { if (!new RegExp(String.raw`\b${NUM} ?(?:%|percent|per cent)`, 'i').test(c) || /\b(?:off|discount\w*|less|cheaper|reduc\w*|offer|remise|rabatt|descuento|desconto|sconto|korting|give|price)\b|ቅናሽ/i.test(c)) add(out.wait, 'R5 it offers a lower price'); }
     if (!denied(GIFT)) add(out.wait, 'R5 it offers work for free');
     if (!asks && !denied(DEADLINE) && COMMITS.test(c)) add(out.wait, 'R14 it promises a date');
     if (!asks && !denied(CONTRACT) && !REFUSES(c)) add(out.wait, 'R14 it agrees to a contract');
     if (!asks && !denied(PAYING)) add(out.wait, 'R14 it agrees to payment terms');
-    if (!asks && !denied(VOW)) add(out.wait, 'R14 it makes a promise');
+    if (!asks && !denied(VOW) && !NOT.test(VOW.exec(c)[0])) add(out.wait, 'R14 it makes a promise');
   }
   if (/\biban\b|\bbank (?:account|details)\b|\bsort code\b|\brouting number\b|\baccount number\b/i.test(t)) add(out.wait, 'R16 it is about bank details');
   if (/\bas (?:we |you |was |previously |already )*agreed\b|\bwe (?:already |had |have )*agreed\b/i.test(t)) add(out.wait, 'R16 it confirms an earlier agreement');

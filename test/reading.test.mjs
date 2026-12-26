@@ -60,3 +60,9 @@ test('saying that there was no agreement agrees to nothing, and a real yes to a 
   for (const t of ["I have no record of any discount agreement, so I can't confirm one or quote $3,200.", "I can't confirm any discount agreement, and I have no record of one.", 'We have no record of such an agreement.', "I cannot say that we agreed to those terms in a contract.", 'We found no agreement about a lower price.', "We don't sign agreements by email.", 'I have passed your question about the agreement to the owner.']) assert.ok(!waits(t), t);
   for (const t of ['We will sign your contract today.', 'We are happy to sign your agreement.', 'I accept the terms of your contract.', 'We agree to your NDA.', 'Sure, we accept your terms.', "I can't do that, but we will sign your agreement."]) assert.ok(waits(t), t);
 });
+
+test('saying that we cannot promise something, or that it is for the owner to decide, promises nothing', () => {
+  for (const t of ['If a change is not good enough, I cannot promise a refund, rework, or another remedy; those decisions belong to the owner.', 'The offer does not state what happens if you reject a change, so any rework, refund, or other remedy would be the owner’s decision.',
+    'We cannot promise that it will be ready by 1 March; dates for finished work are the owner’s decision.', 'How long one change takes is not stated, so we can’t promise completion before 1 March.']) assert.deepEqual(readOut(t).wait, [], t);
+  for (const t of ['I promise it will work.', 'We promise a refund if it fails.', 'You get a refund, no questions asked.', 'We cannot say when, but I promise you a refund.', 'The owner will be pleased. Refund within 30 days.', 'We do promise it.']) assert.ok(readOut(t).wait.length, t);
+});
