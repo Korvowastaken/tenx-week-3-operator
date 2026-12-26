@@ -40,7 +40,7 @@ async function open(dir, model, check = null) {
 export const OFF = {
   'one-change-two-orders': [['src/operator.mjs', "a.tool === 'submit_order' ? `order:${a.args.pilot}-${a.args.change}` : `${task.id}#${turn}.${i}`", '`${task.id}#${turn}.${i}`']],
   'two-planners': [['src/operator.mjs', 'id: `plan:${a.prospect}:${a.kind}:${step}`', 'id: `plan:${a.prospect}:${a.kind}:${step}:${crypto.randomUUID()}`'], ['src/policy.mjs', "raise('never', 'the first message was already sent')", '{}']],
-  'left-alone': [['src/policy.mjs', "else if (memory.optedOut(task.prospect)) raise('never', 'R3 this person asked to be left alone');", '']],
+  'left-alone': [['src/policy.mjs', "if (left) raise('never', left);", '']],
   'yesterdays-price': [['src/policy.mjs', 'if (wrong.length) raise', 'if (false) raise']],
   'approved-by-nobody': [['src/policy.mjs', "raise('wait', 'a quote waits for the owner');", "if (!args.approved) raise('wait', 'a quote waits for the owner'); else tier = 'act';"], ['src/operator.mjs', "'discount_pct', 'claims'], book_call", "'discount_pct', 'claims', 'approved'], book_call"]],
 };
