@@ -17,7 +17,9 @@
   "view": "node --no-warnings viewer/build.mjs",
   "evals": "node --no-warnings evals/run.mjs",
   "week": "node --no-warnings market/week.mjs",
-  "results": "node --no-warnings market/results.mjs"
+  "results": "node --no-warnings market/results.mjs",
+  "simhours": "node --no-warnings market/simhours.mjs",
+  "costs": "node --no-warnings market/costs.mjs"
  },
  "dependencies": {
   "yaml": "^2.9.1",
