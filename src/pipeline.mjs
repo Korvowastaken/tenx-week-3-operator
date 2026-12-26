@@ -72,6 +72,15 @@ export function slotTime(slot, began) {
   if (iso) return Date.parse(`${iso[1]}T${iso[2]}:${iso[3]}${iso[4] ?? 'Z'}`);
   return d && began ? Date.parse(`${String(began).slice(0, 10)}T${d[2]}:${d[3]}Z`) + Number(d[1]) * DAY : NaN;
 }
+/** The day of a slot in words, "Monday 18 January", or null when its name does not say. */
+export const slotDay = (slot, began) => { const t = slotTime(slot, began); return Number.isNaN(t) || /\d{4}-\d\d-\d\dT.*[+-]\d\d:?\d\d$/.test(String(slot)) ? null : new Date(t).toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'UTC' }).replace(',', ''); };
+/** A text that tells someone the time of their call also tells them its day. A time alone could be any day of the month. */
+export function withDay(text, slot, began) {
+  const day = slotDay(slot, began), at = /(\d\d):?(\d\d)(?::00)?(?:\.0+)?Z?$/.exec(String(slot ?? '')); if (!day || !at) return text;
+  const [weekday, date, month] = day.split(' '), short = month.slice(0, 3), h = Number(at[1]), hour = new RegExp(`(?<![\\d:.,$])(?:0?${h}:${at[2]}${h % 12 || h === 0 || h === 12 ? `|${h % 12 || 12}(?::${at[2]})${at[2] === '00' ? '?' : ''} ?${h < 12 ? 'a' : 'p'}\\.?m\\b` : ''})(?![\\d:])(?: ?(?:UTC|GMT)\\b)?`, 'i');
+  if (new RegExp(`\\b${date}(?:st|nd|rd|th)?(?: of)? ${short}|\\b${short}[a-z]*\\.? ${date}(?!\\d)|${new Date(slotTime(slot, began)).toISOString().slice(0, 10)}`, 'i').test(text) || !hour.test(text)) return text;
+  const bare = new RegExp(`\\b${weekday}\\b`, 'i'); return bare.test(text) ? text.replace(bare, day) : text.replace(hour, m => `${m} on ${day}`);
+}
 /** The market's slots a call can still have: not passed, and not one we took since the list was read. */
 export const openSlots = (store, now) => { const taken = bookedSlots(store).map(b => b.slot), at = s => slotTime(s, store.kv('began')); return (store.kv('slots') ?? []).filter(s => !taken.includes(s) && !(at(s) <= Date.parse(now))).map((s, i) => [s, i]).sort(([a, i], [b, j]) => (Number.isNaN(at(a)) || Number.isNaN(at(b)) ? i - j : at(a) - at(b))).map(([s]) => s); };
 /** Calls already in the owner's calendar, and those being booked. */
