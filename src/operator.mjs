@@ -18,6 +18,8 @@ const usd = n => `$${Number(n).toLocaleString('en-US')}`;
 const RESERVED = new Set(['opted_out']);
 /** Words of the offer's limits that name no requirement. */
 const COMMON = new Set('not hold claim support type high managed customer dedicated deployment only what the and for our any may with without must never that evidence shows claimed does have'.split(' '));
+/** "(ev-ci-gate)" behind a claim, in brackets of any kind, is left out of what a person reads. */
+export const withoutIds = (text, evidence) => { const ids = (evidence ?? []).map(e => e.id.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')); return ids.length ? text.replace(new RegExp(`\\s*[([](?:(?:see|evidence|source)[: ]+)?(?:${ids.join('|')})(?:(?:, | and |; )(?:${ids.join('|')}))*[)\\]]`, 'gi'), '') : text; };
 const CALL_WISH = /\b(?:mov|re-?schedul|cancel|postpon|shift|chang|swap|join)\w*\b[^.;]{0,60}\b(?:calls?|slot|booking|meeting)\b|\b(?:call|slot|booking|meeting)\b[^.;]{0,60}\b(?:mov|re-?schedul|cancel|postpon|shift|chang|swap|join|another|different|second|earlier|later)\w*\b/i;
 const flat = t => plain(t).toLowerCase().replace(/'/g, '').replace(/[^\p{L}\p{M}\p{N}]+/gu, ' ').trim();
 /** Whether these words stand in one of the texts. A reader copies loosely: other case and marks, two pieces joined, a word between them, a remark around it. */
@@ -744,6 +746,8 @@ const again = why => history.some(h => h.status === 'refused' && h.why[0] === wh
           // They have to hear that it is ordered, not only what it costs. The agent is asked for it once, then we say it ourselves.
           const o = did('order_pilot')?.args ?? (task.kind === 'order.updated' && /^Your pilot is ordered/.test(task.input.say ?? '') ? { say: task.input.say } : null);
           if (!action.refused && o && !saysOrdered(text)) { if (again(SAY_IT)) text = `${o.say ?? `Your pilot is ordered: start ${o.start_week}, at ${usd(o.price)}.`} ${text}`; else action.refused = [SAY_IT]; }
+          // The id of an evidence file is for us. In a mail it only puzzles.
+          text = withoutIds(text, registry.product(task.input.product)?.evidence);
           // Their call has a day as well as a time, and they get both.
           const call = bookedSlots(store).find(b => b.state === 'done' && b.prospect === task.prospect); if (!action.refused && call) text = withDay(text, call.slot, store.kv('began'));
           if (!action.refused) action.args.text = text;
