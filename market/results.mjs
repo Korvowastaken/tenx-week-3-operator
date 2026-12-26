@@ -155,6 +155,10 @@ An approval belongs to that exact text and price. If the price changes before it
 
 ${injected(week)}
 
+## In a market whose owner decides less
+
+Some owners approve only exceptions. In a market with a CRM the list price counts as approved, so a quote or a pilot at that price goes out without asking (\`policy.mjs\`). A discount, a price from before a change, or an order that one of that owner's own rules puts to them still waits. Before each order the order-checker has to find the customer's own words that ask for it.
+
 ## Where these lines are weak
 
 Code can check a price, an id or a date. It cannot read every way of hinting at one, so a second model reads each message as well. In our test it let one bad text through in 140 tries (\`FAILURES.md\`). Whether a team fits is judged by a model alone. Before the owner lets quotes go out without approval, we would want to see a real month in which they changed none.
