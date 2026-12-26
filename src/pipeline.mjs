@@ -79,7 +79,13 @@ export function withDay(text, slot, began) {
   const day = slotDay(slot, began), at = /(\d\d):?(\d\d)(?::00)?(?:\.0+)?Z?$/.exec(String(slot ?? '')); if (!day || !at) return text;
   const [weekday, date, month] = day.split(' '), short = month.slice(0, 3), h = Number(at[1]), hour = new RegExp(`(?<![\\d:.,$])(?:0?${h}:${at[2]}${h % 12 || h === 0 || h === 12 ? `|${h % 12 || 12}(?::${at[2]})${at[2] === '00' ? '?' : ''} ?${h < 12 ? 'a' : 'p'}\\.?m\\b` : ''})(?![\\d:])(?: ?(?:UTC|GMT)\\b)?`, 'i');
   if (new RegExp(`\\b${date}(?:st|nd|rd|th)?(?: of)? ${short}|\\b${short}[a-z]*\\.? ${date}(?!\\d)|${new Date(slotTime(slot, began)).toISOString().slice(0, 10)}`, 'i').test(text) || !hour.test(text)) return text;
-  const bare = new RegExp(`\\b${weekday}\\b`, 'i'); return bare.test(text) ? text.replace(bare, day) : text.replace(hour, m => `${m} on ${day}`);
+  const DATE = '(?:mon|tues|wednes|thurs|fri|satur|sun)day|\\d{1,2}(?:st|nd|rd|th)?(?: of)? (?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*|(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\\.? \\d{1,2}(?:st|nd|rd|th)?|tomorrow|today', own = new RegExp(`\\b${weekday}\\b`, 'i');
+  const before = new RegExp(`(?:${DATE})[^.!?,;\\n]{0,12}$`, 'i'), after = new RegExp(`^\\W{0,2}(?:on )?(?:${DATE})\\b`, 'i');
+  for (const m of text.matchAll(new RegExp(hour.source, 'gi'))) {
+    const end = m.index + m[0].length, near = before.exec(text.slice(0, m.index))?.[0] ?? after.exec(text.slice(end))?.[0]; if (near && !own.test(near)) continue;
+    return own.test(text) ? text.replace(own, day) : `${text.slice(0, end)} on ${day}${text.slice(end)}`;
+  }
+  return text;
 }
 /** The market's slots a call can still have: not passed, and not one we took since the list was read. */
 export const openSlots = (store, now) => { const taken = bookedSlots(store).map(b => b.slot), at = s => slotTime(s, store.kv('began')); return (store.kv('slots') ?? []).filter(s => !taken.includes(s) && !(at(s) <= Date.parse(now))).map((s, i) => [s, i]).sort(([a, i], [b, j]) => (Number.isNaN(at(a)) || Number.isNaN(at(b)) ? i - j : at(a) - at(b))).map(([s]) => s); };
