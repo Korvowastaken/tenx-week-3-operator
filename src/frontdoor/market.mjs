@@ -322,7 +322,7 @@ export function marketServices({ client, stopped = () => false, pauseMs = 300 })
       opt_out: ({ person, reason, key: k }) => call('crm_record_opt_out', { person_id: person, reason: reason.slice(0, 1900), idempotency_key: key(k) }),
       inbound: ({ lead, person, note, key: k }) => call('crm_record_inbound_contact', { lead_id: lead, person_id: person, note: note.slice(0, 1900), idempotency_key: key(k) }),
       quote: ({ lead, product_id, price, discount_pct = 0, approval_id = '', key: k, gate }) => call('crm_create_quote', { lead_id: lead, product_id, price_cents: cents(price), discount_pct, approval_id, idempotency_key: key(k) }, gate).then(done),
-      discount: async ({ lead, product_id, discount_pct, reason, key: k }) => { try { return (await call('crm_request_discount', { lead_id: lead, product_id, discount_pct, reason, idempotency_key: key(k) })).approval_id ?? null; } catch (e) { if (e.outage) throw e; return null; } },
+      discount: async ({ lead, product_id, discount_pct, reason, key: k }) => { try { const r = await call('crm_request_discount', { lead_id: lead, product_id, discount_pct, reason, idempotency_key: key(k) }), said = String(r?.status ?? r?.decision ?? r?.state ?? 'approved'); return /^approved?\b|^granted\b/i.test(said) ? r.approval_id ?? null : null; /* a receipt for a request is no yes */ } catch (e) { if (e.outage) throw e; return null; } },
       policy: ({ min_price_cents, min_free_company_size, key: k }) => call('crm_apply_owner_policy', { min_price_cents, min_free_company_size, idempotency_key: key(k) }),
     },
   };
