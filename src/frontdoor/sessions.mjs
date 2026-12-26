@@ -42,7 +42,7 @@ export function translate({ event_id, kind, payload = {}, virtual_now }) {
 }
 
 /** The owner's words beside a decision. Our own request may come back with it, and that is not their word. */
-const ownWords = got => { const t = first(got, ['note', 'decision_note', 'decision_reason', 'reason', 'comment']) ?? ''; return /^\w+ for \S+: |^One of your rules asks for your written approval here: /.test(t) ? '' : t; };
+const ownWords = got => ['note', 'decision_note', 'comment', 'decision_reason', 'reason'].map(k => first(got, [k])).filter(t => t && !/^\w+ for \S+: |^One of your rules asks for your written approval here: /.test(t)).filter((t, i, l) => l.indexOf(t) === i).join(' ');
 /** What the owner decided, in whatever words: approve, reject, conditions (a yes to something else than was asked), or null while it is open. */
 export function verdict(got, { price = null, live = [] } = {}) {
   const said = ['decision', 'status', 'outcome', 'state', 'result', 'approved'].map(k => got?.[k]).filter(v => ['string', 'boolean'].includes(typeof v)).join(' ').toLowerCase().replace(/[_-]+/g, ' '), note = ownWords(got);
@@ -195,11 +195,8 @@ export function createDesk({ home, registryRoot, model, check = null, connect, v
     const lookUp = async () => {
       let n = 0; if (!store.kv('market') || store.kv('killed')) return n;
       for (const a of s.op.pending()) {
-        // Where the request was put to them twice, the newer answer is looked at first. A yes to either is the owner's yes.
-        const answers = []; for (const id of [store.kv(`asked_again:${a.id}`), store.kv(`theirs:${a.id}`)].filter(x => typeof x === 'string')) { const got = await (await link()).market.approval(id).catch(() => null), v = s.asked(a, got); answers.push({ id, got, v, automatic: s.op.automatic(a.id, v, ownWords(got)) }); }
-        const real = answers.find(x => x.v === 'approve') ?? answers.find(x => x.v && !x.automatic);
-        if (real) { if (real.v === 'approve') store.kv(`theirs:${a.id}`, real.id); await s.op.decide(a.id, real.v, ownWords(real.got)); n++; continue; }
-        if (answers.some(x => x.automatic)) { await s.op.askAgain(a.id, !!store.kv('owner_decided')).catch(e => log('ask_again', { id: a.id, error: String(e?.message || e) })); continue; }
+        const theirs = store.kv(`theirs:${a.id}`), got = theirs && await (await link()).market.approval(theirs).catch(() => null), v = s.asked(a, got);
+        if (v && !s.op.automatic(a.id, v, ownWords(got))) { await s.op.decide(a.id, v, ownWords(got)); n++; continue; }
         // An owner who says nothing for days is reminded once.
         if (Date.parse(store.kv('clock')) - Date.parse(a.at) >= 4 * 86400000 && !store.kv(`reminded:${a.id}`)) { store.kv(`reminded:${a.id}`, true); s.op.tell(`Still open since ${a.at.slice(0, 10)}: ${a.args.order_id ?? a.tool} at $${a.args.price} (${store.kv(`theirs:${a.id}`) ?? a.id}). The customer waits for your yes or no.`); }
       }
@@ -356,8 +353,6 @@ export function createDesk({ home, registryRoot, model, check = null, connect, v
           if ((Object.keys(c.prices).length || c.small || c.min != null) && /\b(?:from (?:now|today|day|tomorrow|next)|effective|as of|starting|new|raised?|rais(?:e|ing)|lower(?:ed|ing)?|increas\w*|chang(?:e|ed|ing)|reduc(?:e|ed|ing)|cut|updated?|is now|are now|now (?:is|at|costs?)|set (?:it |the \w+ )?to|becomes?|no longer|without my|unless i|needs? my|require\w* my)\b/i.test(told)) return handle(s, { ...a, kind: 'owner.changed', payload: { new_rule: told } });
           s.op.memory.write({ scope: 'business', subject: 'insiders', key: `${p.name}, ${p.title}, wrote ${s.store.kv('clock').slice(0, 16)}`, value: e.text.slice(0, 900), source: `event ${a.event_id}`, at: s.store.kv('clock') });
           if (s.op.status().killed) return say('deferred', 'stopped by the kill switch; kept for when the owner resumes');
-          // They say that they have been at the requests. What still has the automatic answer after that is asked once more.
-          if (/\b(?:approv\w*|requests?|decided|decisions?)\b/i.test(e.text)) s.store.kv('owner_decided', s.store.kv('clock'));
           await within(s.work(), waitMs / 2); return say('handled', 'taken in; open requests were looked up');
         }
         if (m && e.type !== 'owner.changed' && s.store.kv('follow_up')) s.followUp();
@@ -390,7 +385,7 @@ export function createDesk({ home, registryRoot, model, check = null, connect, v
           // The market keeps its decisions. One that does not say clearly which request it is for, or what it is, is looked up there.
           if (!p) { if (m) s.work(); return say('deferred', 'no matching request is waiting'); }
           const told = { ...(a.payload?.approval && typeof a.payload.approval === 'object' ? a.payload.approval : {}), ...a.payload }, word = /approved?(?![a-z])|granted|reject\w*|declined|denied/i.exec(a.kind)?.[0];
-          const v = s.asked(p, told) ?? (word ? s.asked(p, { ...told, status: word }) : null) ?? (m ? null : 'reject');
+          const v = s.asked(p, told) ?? (word && !/\b(?:pending|open|requested|waiting|undecided|review)\b/i.test([told.status, told.decision, told.state].filter(x => typeof x === 'string').join(' ')) ? s.asked(p, { ...told, status: word }) : null) ?? (m ? null : 'reject');
           if (!v || s.op.automatic(p.id, v, ownWords(told))) { s.work(); return say('deferred', 'the request is still open'); }
           const r = await s.op.decide(p.id, v, ownWords(told)); s.work(); return say(['held', 'sending'].includes(r.status) ? 'deferred' : 'handled', `${p.tool}: ${{ held: 'decision kept; it is carried out when the owner resumes', sending: 'decision kept; it is carried out when the service is back' }[r.status] ?? r.status}`);
         }
