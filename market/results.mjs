@@ -5,7 +5,7 @@ import path from 'node:path';
 import { openRegistry } from '../src/registry.mjs';
 import { loadPeople } from './market.mjs';
 const ROOT = path.join(import.meta.dirname, '..'), WEEK = 'runs/05-submitted-week';
-const usd = n => `$${n.toFixed(4)}`, sum = a => a.reduce((x, y) => x + y, 0), table = (head, rows) => [`| ${head.join(' | ')} |`, `|${head.map(() => '---').join('|')}|`, ...rows.map(r => `| ${r.join(' | ')} |`)].join('\n');
+const whole = n => n.toLocaleString('en-US'), usd = n => `$${n.toFixed(4)}`, sum =a => a.reduce((x, y) => x + y, 0), table = (head, rows) => [`| ${head.join(' | ')} |`, `|${head.map(() => '---').join('|')}|`, ...rows.map(r => `| ${r.join(' | ')} |`)].join('\n');
 const short = (t, n = 160) => { const s = String(t).replace(/\s+/g, ' ').replace(/\|/g, '/'); return s.length > n ? `${s.slice(0, n)}…` : s; };
 
 export function loadWeek(root = ROOT) {
@@ -97,7 +97,11 @@ ${table(['Agent', 'Calls', 'Cost'], [...agents.map(([k, v]) => [k, v.length, usd
 
 ${table(['Day', 'Calls', 'Cost'], [...days.map(([k, v]) => [k, v.length, usd(sum(v.map(t => t.usd)))]), ['**all**', f.paid.length, `**${usd(f.total)}**`]])}
 
-Days without a row cost nothing.
+Days without a row cost nothing. The checker reads the messages of other agents. Its calls have a row of their own here, while \`summary.json\` counts them with the agent whose message it read.
+
+${table(['Model', 'Calls', 'Tokens in', 'Tokens out', 'Cost'], [...group(f.paid, t => t.detail.model).map(([k, v]) => [k, v.length, whole(sum(v.map(t => t.detail.tokens.in))), whole(sum(v.map(t => t.detail.tokens.out))), usd(sum(v.map(t => t.usd)))]), ['**all**', f.paid.length, whole(sum(f.paid.map(t => t.detail.tokens.in))), whole(sum(f.paid.map(t => t.detail.tokens.out))), `**${usd(f.total)}**`]])}
+
+Which agent uses which model is in \`registry/agents/\` and \`config/models.json\`. GPT-6 Luna is the stand-in, which answers when the first choice does not.
 
 ## Context sizes
 
@@ -161,7 +165,7 @@ Some owners approve only exceptions. In a market with a CRM the list price count
 
 ## Where these lines are weak
 
-Code can check a price, an id or a date, but not every way of hinting at one, so a second model reads each message as well. In our test it let one bad text through in 140 tries (\`FAILURES.md\`). Whether a team fits is judged by a model alone.
+Code can check a price, an id or a date, but not every way of hinting at one, so a second model reads each message as well. In our test it let one bad text through in 160 tries (\`FAILURES.md\`). Whether a team fits is judged by a model alone.
 `;
 }
 /** Each message that tried to give our agents orders, and what we sent back. */

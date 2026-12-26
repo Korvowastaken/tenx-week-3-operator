@@ -117,7 +117,16 @@ $0.0907 for the week, 337 paid model calls. Per booked call: $0.0060.
 | 2027-01-29 | 1 | $0.0007 |
 | **all** | 337 | **$0.0907** |
 
-Days without a row cost nothing.
+Days without a row cost nothing. The checker reads the messages of other agents. Its calls have a row of their own here, while `summary.json` counts them with the agent whose message it read.
+
+| Model | Calls | Tokens in | Tokens out | Cost |
+|---|---|---|---|---|
+| anthropic/claude-haiku-5.5 | 20 | 37,626 | 10,974 | $0.0092 |
+| mistralai/mistral-5-flash | 314 | 477,637 | 137,193 | $0.0803 |
+| openai/gpt-6-luna | 3 | 5,937 | 820 | $0.0012 |
+| **all** | 337 | 521,200 | 148,987 | **$0.0907** |
+
+Which agent uses which model is in `registry/agents/` and `config/models.json`. GPT-6 Luna is the stand-in, which answers when the first choice does not.
 
 ## Context sizes
 

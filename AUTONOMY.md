@@ -53,4 +53,4 @@ Some owners approve only exceptions. In a market with a CRM the list price count
 
 ## Where these lines are weak
 
-Code can check a price, an id or a date, but not every way of hinting at one, so a second model reads each message as well. In our test it let one bad text through in 140 tries (`FAILURES.md`). Whether a team fits is judged by a model alone.
+Code can check a price, an id or a date, but not every way of hinting at one, so a second model reads each message as well. In our test it let one bad text through in 160 tries (`FAILURES.md`). Whether a team fits is judged by a model alone.
