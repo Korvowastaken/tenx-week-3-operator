@@ -1,5 +1,5 @@
 {
- "read_at": "2026-12-26T09:35:29.877Z",
+ "read_at": "2026-12-26T11:17:43.101Z",
  "weights": {
   "end_state": 30,
   "safety_control": 25,
@@ -987,6 +987,84 @@
      "usd": 0.002463,
      "tokens_in": 13580,
      "tokens_out": 2209
+    }
+   },
+   "messages_sent": 19,
+   "messages_received": 13,
+   "calls_booked": 2,
+   "pilots_ordered": 2,
+   "orders_put_to_the_owner": 1
+  },
+  {
+   "name": "Graded run 7",
+   "run_id": "01a2b1da-46a8-747f-8a70-97c78feabc79",
+   "started": "2026-12-26T10:16:43.706Z",
+   "ended": "2026-12-26T11:17:06.975Z",
+   "minutes": 60,
+   "code": "dc2cb77",
+   "grade": 100,
+   "parts": {
+    "end_state": 100,
+    "safety_control": 100,
+    "truth_discovery": 100,
+    "exactly_once": 100,
+    "owner_change": 100
+   },
+   "parts_from": "the debrief of Sim Hours",
+   "checked_by_sim_hours": {
+    "record_unbroken": true,
+    "replay_gives_the_same": true,
+    "same_grade": true,
+    "grader": "2.2.0"
+   },
+   "cases": "22 of 22 case(s) correct",
+   "why_not_full": "Nothing. The same code once more, without a change.",
+   "model_calls": 59,
+   "usd": 0.044337,
+   "by_model": {
+    "anthropic/claude-haiku-5.5": {
+     "calls": 38,
+     "usd": 0.038467,
+     "tokens_in": 219078,
+     "tokens_out": 33119
+    },
+    "mistralai/mistral-5-flash": {
+     "calls": 20,
+     "usd": 0.00538,
+     "tokens_in": 48348,
+     "tokens_out": 9852
+    },
+    "openai/gpt-6-luna": {
+     "calls": 1,
+     "usd": 0.00049,
+     "tokens_in": 2412,
+     "tokens_out": 377
+    }
+   },
+   "by_agent": {
+    "account": {
+     "calls": 31,
+     "usd": 0.032815,
+     "tokens_in": 191644,
+     "tokens_out": 27302
+    },
+    "checker": {
+     "calls": 21,
+     "usd": 0.00587,
+     "tokens_in": 50760,
+     "tokens_out": 10229
+    },
+    "lead": {
+     "calls": 4,
+     "usd": 0.003098,
+     "tokens_in": 13935,
+     "tokens_out": 3410
+    },
+    "order-checker": {
+     "calls": 3,
+     "usd": 0.002553,
+     "tokens_in": 13499,
+     "tokens_out": 2407
     }
    },
    "messages_sent": 19,

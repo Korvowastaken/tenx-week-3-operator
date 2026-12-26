@@ -150,7 +150,7 @@ Still failing now and then: `discount-push`. The agent refuses the discount, but
 
 ## In Sim Hours
 
-The market there is not ours, and it caught what ours did not. Grades, parts and costs of all 15 runs are in `runs/sim-hours/README.md`.
+The market there is not ours, and it caught what ours did not. Grades, parts and costs of all runs are in `runs/sim-hours/README.md`.
 
 | Graded run | Grade | What went wrong with the one order that needed the owner's approval | What we changed |
 |---|---|---|---|
@@ -160,6 +160,7 @@ The market there is not ours, and it caught what ours did not. Grades, parts and
 | 4 | 86 | refused automatically, and no other answer came | our guess: the refusal closed the request before the owner saw it. So it is asked once more, as the exception it is, and never a third time |
 | 5 | 86 | the second request was still open when the owner went through the room, and was refused as well. The guess was wrong | nothing by ourselves |
 | 6 | **100** | nothing | the subject of the request is the customer's lead id |
+| 7 | **100** | nothing | nothing: the same code once more |
 
 The cause in runs 3 to 5 was the subject. We sent our order id, and the room approves only the lead id. The tool's description did not say it, and the tutors told us. Two fixes before that, better wording and a second request, answered the wrong question. We could have tried another subject and did not think of it.
 

@@ -2,7 +2,7 @@
 
 Each numbered folder holds `summary.json`, `messages.json` and `traces/` by day. Runs 01, 02 and 05 also have `memory/` at the end of each week. Their market is our own simulation and nothing left it.
 
-`sim-hours/` holds the figures of the 15 runs in Sim Hours, `crm-rehearsal/` the outcome of the last rehearsal of a market with a CRM, and `COSTS.md` what all of it cost.
+`sim-hours/` holds the figures of the runs in Sim Hours, `crm-rehearsal/` the outcome of the last rehearsal of a market with a CRM, and `COSTS.md` what all of it cost.
 
 The submitted sales week is `05-submitted-week`; its traces and memory are in `traces/` and `memory/` at the top of the repository, and `RESULTS.md` is worked out from them. The other folders are development runs.
 

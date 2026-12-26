@@ -25,7 +25,7 @@ export function costs() {
     ['Four-week sales runs, the submitted one among them', weeks, f => week(json(f))],
     ['Rehearsals of a market with a CRM', crm, f => json(f).usd],
   ].map(([what, list, of]) => ({ what, list, usd: sum(list.map(of)) }));
-  return [...rows, { what: 'The 15 runs in Sim Hours', list: ['runs/sim-hours/figures.json'], usd: sum(sim.map(r => r.usd)) }];
+  return [...rows, { what: `The ${sim.length} runs in Sim Hours`, list: ['runs/sim-hours/figures.json'], usd: sum(sim.map(r => r.usd)) }];
 }
 
 export function page() {

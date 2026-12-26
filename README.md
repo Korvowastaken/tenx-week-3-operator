@@ -12,7 +12,7 @@ A team of agents that sells what its owner registers. A lead agent plans; four s
 | [RESULTS.md](RESULTS.md), [AUTONOMY.md](AUTONOMY.md) | what happened in the submitted sales week, and what the system did alone. Written from the week's files |
 | [FAILURES.md](FAILURES.md) | what went wrong, and the numbers before and after each fix |
 | [CLAIMS.md](CLAIMS.md) | each claim with its file, the known gaps and open faults, and a note to the owner |
-| [runs/sim-hours/README.md](runs/sim-hours/README.md) | the 15 runs in Sim Hours: grades, what cost the points, models and costs |
+| [runs/sim-hours/README.md](runs/sim-hours/README.md) | the runs in Sim Hours: grades, what cost the points, models and costs |
 | [runs/COSTS.md](runs/COSTS.md) | what the whole project spent on models |
 
 ## Run it

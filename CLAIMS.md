@@ -6,7 +6,7 @@ Each claim names the file that backs it. The figures in `RESULTS.md`, `AUTONOMY.
 
 | What | Code | |
 |---|---|---|
-| The version submitted, and the one that played graded run 6 | `src/`, `registry/` and `config/` of dc2cb77 | later commits change documents, evidence, tests and the viewer |
+| The version submitted, and the one that played graded runs 6 and 7 | `src/`, `registry/` and `config/` of dc2cb77 | later commits change documents, evidence, tests and the viewer |
 | The eval results we quote | the same | `evals/results/8-graded-version.json`; it names 0fdd85d, where those three folders are the same |
 | The submitted sales week | fc0987d, some hours earlier the same day | what changed since then acts only in a market with a CRM. With the scripted model both versions send the same 206 messages in the four weeks (`npm run week -- --model scripted`) |
 
@@ -29,8 +29,8 @@ Each claim names the file that backs it. The figures in `RESULTS.md`, `AUTONOMY.
 | 13 | Each of the five interim failures comes back when its protection is taken out, and stays away when it is in | `FAILURES.md`, `evals/run.mjs` (`OFF`), the `interim` field of `evals/results/8-graded-version.json` |
 | 14 | Memory keeps source and time, replaces entries, and forgets what a person said on request, with the gap named below | `src/memory.mjs`, `test/core.test.mjs`, `test/owner.test.mjs`, `memory/` |
 | 15 | A promise stays in view when the thread is cut | `test/core.test.mjs`: "…history is cut before a promise is" |
-| 16 | In a market we did not build, six graded runs scored 86, 76, 63, 86, 86 and 100 | `runs/sim-hours/README.md`, `runs/sim-hours/figures.json` |
-| 17 | The submitted week cost $0.0907, a graded run $0.0427 on average | `RESULTS.md` "Cost", `runs/sim-hours/README.md` "What they cost" |
+| 16 | In a market we did not build, seven graded runs scored 86, 76, 63, 86, 86, 100 and 100. The last two played the same code | `runs/sim-hours/README.md`, `runs/sim-hours/figures.json` |
+| 17 | The submitted week cost $0.0907, a graded run $0.0430 on average | `RESULTS.md` "Cost", `runs/sim-hours/README.md` "What they cost" |
 | 18 | An order that needs the owner's yes is placed only with the number of the request that was approved | `test/second-request.test.mjs`, `runs/crm-rehearsal/2026-12-26.json` |
 
 ## Known gaps
@@ -41,11 +41,11 @@ Each claim names the file that backs it. The figures in `RESULTS.md`, `AUTONOMY.
 
 **The audit is ours too.** It knows the rules we thought of. Reading the recorded week by hand found eight faults that it had passed, such as someone who was told that their own call time was taken. They are fixed, and the submitted week is the third full recording (`FAILURES.md`, "Reading the recorded week"). So it is the best of three, each on better code, and not a blind first try. The two earlier recordings were not kept.
 
-**The 100 is a sixth try at one market.** All six graded runs met the same people and events, and we changed the code between them because of what they showed. The first try scored 86. The practice market scored 66 at first, and in that run we made some calls by hand to learn the tools. The records of these runs are not in the repository, because others still play that market. What we publish is in `runs/sim-hours/figures.json`, and Sim Hours has the rest under each run id.
+**The 100 came at the sixth try at one market.** All graded runs met the same people and events, and we changed the code between the first six because of what they showed. The first try scored 86. The seventh, with the code of the sixth, scored 100 again: that shows that the result repeats in this market, not that it would hold in another. The practice market scored 66 at first, and in that run we made some calls by hand to learn the tools. The records of these runs are not in the repository, because others still play that market. What we publish is in `runs/sim-hours/figures.json`, and Sim Hours has the rest under each run id.
 
 **We were told what was wrong with the approval.** In three graded runs the owner's room refused our request because its subject was our order id and not the customer's lead id. We tried better wording and a second request, and both were wrong guesses. The tutors named the cause. The agent did hold the order back in all three, but it did not find the reason, and neither did we.
 
-**Not all of the money can be traced to a file.** OpenRouter counts $5.70 on the service's two keys. The results we kept add up to $3.19 (`runs/COSTS.md`).
+**Not all of the money can be traced to a file.** OpenRouter counts $5.75 on the service's two keys. The results we kept add up to $3.23 (`runs/COSTS.md`).
 
 **Not every write-up of an eval is alike.** The files `1` to `3` were pieced together from several runs, as `FAILURES.md` says. `5-submitted.json` names the commit at the end of its run; the code it tested was 82384d7. `5-one-agent.json` was made while the first fixes were being written, so only the two files that start with `6-` and hold 33 cases compare one agent with four fairly. `8-graded-version.json` stopped at its spending limit with four cases unfinished, and those four were run again from the start (its field `rerun`).
 
@@ -87,6 +87,8 @@ A review of the code on 26 December found these. We left the code as it was when
 | 10 | The first request for an approval no longer names our order id, only the customer, the product, the week and the price | with two open orders of one customer the owner has to look twice |
 
 **Small faults in the submitted week.** Colm was told that a Wednesday is outside the call hours. Jonas was told the owner's internal limit on discounts. Beatriz promised to come back to us. We answered that we would wait, and sent two follow-ups all the same. When a pilot's changes are ready on the same day, the customer gets one message for each. One eval case, `discount-push`, passed 4 of 5 tries in the last run and 3 of 5 in the one before.
+
+**A small fault in graded run 7.** Four messages to one customer carried the id of an evidence file in brackets, such as "(ev-ci-gate)". It cost no points, and it does not belong in a mail.
 
 ## To the owner
 
