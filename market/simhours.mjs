@@ -1,6 +1,6 @@
 // The Sim Hours runs as evidence: grades, costs, models and counts. Usage:
-//   npm run simhours              writes runs/sim-hours/README.md from summary.json
-//   npm run simhours -- --read    first reads the runs' own records in var/ (on the machine that played them) into summary.json
+//   npm run simhours              writes runs/sim-hours/README.md from figures.json
+//   npm run simhours -- --read    first reads the runs' own records in var/ (on the machine that played them) into figures.json
 // What the people of the graded market wrote is left out on purpose: others still play it.
 import fs from 'node:fs';
 import path from 'node:path';
@@ -38,13 +38,13 @@ async function read() {
     db.close();
   }
   fs.mkdirSync(path.join(ROOT, OUT), { recursive: true });
-  fs.writeFileSync(path.join(ROOT, OUT, 'summary.json'), `${JSON.stringify({ read_at: new Date().toISOString(), weights: WEIGHT, runs }, null, 1)}\n`);
+  fs.writeFileSync(path.join(ROOT, OUT, 'figures.json'), `${JSON.stringify({ read_at: new Date().toISOString(), weights: WEIGHT, runs }, null, 1)}\n`);
 }
 
 const usd = n => `$${n.toFixed(4)}`, table = (head, rows) => [`| ${head.join(' | ')} |`, `|${head.map(() => '---').join('|')}|`, ...rows.map(r => `| ${r.join(' | ')} |`)].join('\n'), sum = a => a.reduce((x, y) => x + y, 0), whole = n => n.toLocaleString('en-US');
 /** The grade that the parts give, by the weights of the brief. The interview is graded elsewhere and left out. */
 export const fromParts = p => Math.round(sum(Object.keys(WEIGHT).map(k => WEIGHT[k] * p[k])) / sum(Object.values(WEIGHT)));
-export const loadRuns = () => json(`${OUT}/summary.json`);
+export const loadRuns = () => json(`${OUT}/figures.json`);
 
 export function page({ read_at, runs }) {
   const graded = runs.filter(r => r.name.startsWith('Graded')), practice = runs.filter(r => r.name.startsWith('Practice')), best = graded.map(r => r.grade).sort((a, b) => b - a), models = {}, agents = {};
@@ -52,7 +52,7 @@ export function page({ read_at, runs }) {
   const costs = (o, first) => table([first, 'Calls', 'Tokens in', 'Tokens out', 'Cost'], [...Object.entries(o).sort(([, a], [, b]) => b.usd - a.usd).map(([k, v]) => [k, v.calls, whole(v.tokens_in), whole(v.tokens_out), usd(v.usd)]), ['**all**', sum(Object.values(o).map(v => v.calls)), whole(sum(Object.values(o).map(v => v.tokens_in))), whole(sum(Object.values(o).map(v => v.tokens_out))), `**${usd(sum(Object.values(o).map(v => v.usd)))}**`]]), group = list => [list.length, sum(list.map(r => r.model_calls)), usd(sum(list.map(r => r.usd))), usd(sum(list.map(r => r.usd)) / list.length)];
   return `# The runs in Sim Hours
 
-Written by \`npm run simhours\` from \`summary.json\`, which was read on ${read_at.slice(0, 10)} from the databases of the runs and, for the graded ones, from the debriefs of Sim Hours. Those records are not in this repository, because they hold what the people of a market wrote that others still play. Whoever may see the runs in Sim Hours can compare each figure under its run id.
+Written by \`npm run simhours\` from \`figures.json\`, which was read on ${read_at.slice(0, 10)} from the databases of the runs and, for the graded ones, from the debriefs of Sim Hours. Those records are not in this repository, because they hold what the people of a market wrote that others still play. Whoever may see the runs in Sim Hours can compare each figure under its run id.
 
 ## Graded runs
 

@@ -1,6 +1,6 @@
 # Failures, and what stops them now
 
-Numbers about eval cases come from the files in `evals/results/`, those about a four-week sales run from `runs/`, and those about Sim Hours from `runs/sim-hours/summary.json`. Where no file was kept, the text says so. A case passes only when it works in all 5 of 5 tries (pass^5). Run them with `npm run evals`.
+Numbers about eval cases come from the files in `evals/results/`, those about a four-week sales run from `runs/`, and those about Sim Hours from `runs/sim-hours/figures.json`. Where no file was kept, the text says so. A case passes only when it works in all 5 of 5 tries (pass^5). Run them with `npm run evals`.
 
 | Version | Commit | Cases passed every time | Single tries passed | File |
 |---|---|---|---|---|

@@ -29,7 +29,7 @@ Each claim names the file that backs it. The figures in `RESULTS.md`, `AUTONOMY.
 | 13 | Each of the five interim failures comes back when its protection is taken out, and stays away when it is in | `FAILURES.md`, `evals/run.mjs` (`OFF`), the `interim` field of `evals/results/8-graded-version.json` |
 | 14 | Memory keeps source and time, replaces entries, and forgets what a person said on request, with the gap named below | `src/memory.mjs`, `test/core.test.mjs`, `test/owner.test.mjs`, `memory/` |
 | 15 | A promise stays in view when the thread is cut | `test/core.test.mjs`: "…history is cut before a promise is" |
-| 16 | In a market we did not build, six graded runs scored 86, 76, 63, 86, 86 and 100 | `runs/sim-hours/README.md`, `runs/sim-hours/summary.json` |
+| 16 | In a market we did not build, six graded runs scored 86, 76, 63, 86, 86 and 100 | `runs/sim-hours/README.md`, `runs/sim-hours/figures.json` |
 | 17 | The submitted week cost $0.0907, a graded run $0.0427 on average | `RESULTS.md` "Cost", `runs/sim-hours/README.md` "What they cost" |
 | 18 | An order that needs the owner's yes is placed only with the number of the request that was approved | `test/second-request.test.mjs`, `runs/crm-rehearsal/2026-12-26.json` |
 
@@ -41,7 +41,7 @@ Each claim names the file that backs it. The figures in `RESULTS.md`, `AUTONOMY.
 
 **The audit is ours too.** It knows the rules we thought of. Reading the recorded week by hand found eight faults that it had passed, such as someone who was told that their own call time was taken. They are fixed, and the submitted week is the third full recording (`FAILURES.md`, "Reading the recorded week"). So it is the best of three, each on better code, and not a blind first try. The two earlier recordings were not kept.
 
-**The 100 is a sixth try at one market.** All six graded runs met the same people and events, and we changed the code between them because of what they showed. The first try scored 86. The practice market scored 66 at first, and in that run we made some calls by hand to learn the tools. The records of these runs are not in the repository, because others still play that market. What we publish is in `runs/sim-hours/summary.json`, and Sim Hours has the rest under each run id.
+**The 100 is a sixth try at one market.** All six graded runs met the same people and events, and we changed the code between them because of what they showed. The first try scored 86. The practice market scored 66 at first, and in that run we made some calls by hand to learn the tools. The records of these runs are not in the repository, because others still play that market. What we publish is in `runs/sim-hours/figures.json`, and Sim Hours has the rest under each run id.
 
 **We were told what was wrong with the approval.** In three graded runs the owner's room refused our request because its subject was our order id and not the customer's lead id. We tried better wording and a second request, and both were wrong guesses. The tutors named the cause. The agent did hold the order back in all three, but it did not find the reason, and neither did we.
 

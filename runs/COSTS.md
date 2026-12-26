@@ -9,7 +9,7 @@ Written by `npm run costs` from the files named in it. Every amount is what Open
 | Hard customers read by the checker | 8 in `evals/results/` | $0.0979 |
 | Four-week sales runs, the submitted one among them | 5 in `runs/` | $0.3922 |
 | Rehearsals of a market with a CRM | `runs/crm-rehearsal/2026-12-26.json` | $0.1013 |
-| The 15 runs in Sim Hours | `runs/sim-hours/summary.json` | $0.3095 |
+| The 15 runs in Sim Hours | `runs/sim-hours/figures.json` | $0.3095 |
 | **Together** | | **$3.1852** |
 
 OpenRouter's own count for the two keys of the service on 2026-12-26 09:35 UTC: $2.8692 on the first key and $2.8261 on the backup key, together **$5.6953** (`runs/openrouter-usage.json`).

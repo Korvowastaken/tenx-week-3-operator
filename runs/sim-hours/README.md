@@ -1,6 +1,6 @@
 # The runs in Sim Hours
 
-Written by `npm run simhours` from `summary.json`, which was read on 2026-12-26 from the databases of the runs and, for the graded ones, from the debriefs of Sim Hours. Those records are not in this repository, because they hold what the people of a market wrote that others still play. Whoever may see the runs in Sim Hours can compare each figure under its run id.
+Written by `npm run simhours` from `figures.json`, which was read on 2026-12-26 from the databases of the runs and, for the graded ones, from the debriefs of Sim Hours. Those records are not in this repository, because they hold what the people of a market wrote that others still play. Whoever may see the runs in Sim Hours can compare each figure under its run id.
 
 ## Graded runs
 

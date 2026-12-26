@@ -17,7 +17,7 @@ async function read() {
 }
 
 export function costs() {
-  const weeks = files('runs', /^\d\d-/).map(d => `${d}/summary.json`), sim = json('runs/sim-hours/summary.json').runs, crm = files('runs/crm-rehearsal', /\.json$/);
+  const weeks = files('runs', /^\d\d-/).map(d => `${d}/summary.json`), sim = json('runs/sim-hours/figures.json').runs, crm = files('runs/crm-rehearsal', /\.json$/);
   const rows = [
     ['The comparison of six models, 22 December', files('evals', /^bakeoff-.*\.json$/), f => json(f).total_usd],
     ['Eval cases', files('evals/results', /^\d.*\.json$/), f => json(f).usd],
@@ -25,7 +25,7 @@ export function costs() {
     ['Four-week sales runs, the submitted one among them', weeks, f => week(json(f))],
     ['Rehearsals of a market with a CRM', crm, f => json(f).usd],
   ].map(([what, list, of]) => ({ what, list, usd: sum(list.map(of)) }));
-  return [...rows, { what: 'The 15 runs in Sim Hours', list: ['runs/sim-hours/summary.json'], usd: sum(sim.map(r => r.usd)) }];
+  return [...rows, { what: 'The 15 runs in Sim Hours', list: ['runs/sim-hours/figures.json'], usd: sum(sim.map(r => r.usd)) }];
 }
 
 export function page() {
