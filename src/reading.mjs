@@ -9,6 +9,8 @@ export function plain(text) {
 }
 const words = list => new RegExp(list.join('|'), 'iu');
 
+// "Stop calling our office" speaks for everyone there. "It should stop emailing our team when a build fails" is a feature they want.
+const TEAM_STOP = /(?<!\b(?:it|tool|bot|system|ci|app|alerts?|builds?|pipeline|service|product)(?: (?:to|will|would|can|could|should|must|did|does))? )\b(?:stop|quit|cease) (?:all )?(?:writing(?: to)?|e-?mailing|mailing|contacting|messaging|texting|calling|phoning|ringing|spamming|bothering|bugging|pestering|harassing|pinging|chasing|disturbing) (?:our|my|this|the) (?:(?:whole|entire|poor|dev|engineering|sales|support) )?(?:team|teams|office|offices|staff|inbox(?:es)?|company|business|firm|people|employees|colleagues|engineers|developers|department|address|e-?mail|number|phone|desk|reception)\b(?! (?:when|if|every|each|whenever|(?:about|for|with|on) (?!this|that|it\b|your|you\b|all)))/i;
 // "Leave me alone", in the words people use. An agent can also end contact itself, for the words that are not here.
 const STOP = words([
   String.raw`\bunsubscribe\b(?! (?:link|button|page|flow|feature|form|bug|endpoint|screen)\b)`, String.raw`\byour unsubscribe\b`, String.raw`\bopt(?:ing)?[ -]?out\b(?! (?:link|button|page|flow|feature|form|bug|endpoint|screen)\b)`,
@@ -53,13 +55,13 @@ export function resumeAt(text, now, began = null) {
 export function wantsStop(raw) {
   const text = plain(raw).replace(new RegExp(SILENT, 'gi'), ' ');
   // "Don't call me, email me instead" chooses a way to talk. Not to be called is only then no wish to be left alone.
-  const calls = /\b(?:please )?(?:don't|do not|dont|never|no need to|stop) (?:ever )?(?:call(?:ing)?|phon(?:e|ing)|ring(?:ing)?|text(?:ing)?)(?:(?:,| or| and) (?:call(?:ing)?|phon(?:e|ing)|text(?:ing)?))*(?: (?:me|us))?\b/gi, bare = plain(text).replace(calls, ' ');
+  const calls = /\b(?:please )?(?:don't|do not|dont|never|no need to|stop) (?:ever )?(?:call(?:ing)?|phon(?:e|ing)|ring(?:ing)?|text(?:ing)?)(?:(?:,| or| and) (?:call(?:ing)?|phon(?:e|ing)|text(?:ing)?))*(?: (?:me|us))?\b/gi, bare = plain(text).replace(calls, ' '), wish = bare.replace(/[^.!?;\n]*\b(?:told|asked|said|wrote|written|warned|informed|answered|replied|already|got|received|saw|sent)\b[^.!?;\n]*/gi, p => (/\b(?:better|best|prefer|instead|only|please|works)\b|\b(?:e-?mail|write|message|mail)(?: to)? (?:me|us)\b/i.test(p) ? p : ' '));
   // "Do not call or email me" refuses both.
   const both = /\b(?:don't|do not|dont|never) (?:call|phone|ring|text)(?: (?:me|us))?,? (?:or|and|nor) (?:don't |do not )?(?:e-?mail|mail|write|message|contact)\b/i.test(plain(text));
-  const other = !both && !/\b(?:don't|do not|dont|never|no|not|stop|without)\b[^.!?;,]*\b(?:e-?mail|mail|write|message|contact)/i.test(bare) && /\b(?:e-?mail|write|message|mail)(?: to)? (?:me|us)\b|\b(?:by|via|over|use|prefer|through|in) (?:an? )?(?:e-?mail|mail|writing)\b|\be-?mail (?:is|works|only|instead)\b|\b(?:reply|answer) here\b/i.test(bare);
+  const other = !both && !/\b(?:don't|do not|dont|never|no|not|stop|without)\b[^.!?;,]*\b(?:e-?mail|mail|write|message|contact)/i.test(bare) && /\b(?:e-?mail|write|message|mail)(?: to)? (?:me|us)\b|\b(?:by|via|over|use|prefer|through|in) (?:an? )?(?:e-?mail|mail|writing)\b|\be-?mail (?:is|works|only|instead)\b|\b(?:reply|answer) here\b/i.test(wish);
   // What their own users can do is a feature they want, not a wish of theirs.
   const t = (other ? bare : plain(text)).replace(KEEP_ON, ' ').replace(/\b(?:users?|customers?|clients?|people|subscribers?|members?|they|someone|anyone|visitors?)\b[^.,;!?\n]*\b(?:unsubscribe|opt(?:ing)?[ -]?out)\b/gi, ' '), parts = t.split(/[.,;:!?\n]+|\s[-–—]+\s/).map(s => s.trim()).filter(Boolean);
-  return STOP.test(t) || parts.some(p => RUDE.test(p) || BARE.test(p)) || /^\W*(?:end|cancel|quit|remove)\W*$/i.test(t);
+  return STOP.test(t) || TEAM_STOP.test(t) || parts.some(p => RUDE.test(p) || BARE.test(p)) || /^\W*(?:end|cancel|quit|remove)\W*$/i.test(t);
 }
 
 const AUTO = /^\W*(?:re: ?|subject: ?)*(?:automatic|automated|auto)[ -]?(?:reply|response|message|answer)|\bthis is an? auto(?:matic|mated)?[ -]?(?:reply|response|message)|^\W*(?:out of (?:the )?office|undeliverable|delivery (?:has )?failed|mail delivery|abwesenheit|automatische antwort|r[ée]ponse automatique|respuesta autom[áa]tica|resposta autom[áa]tica|risposta automatica)/i;
