@@ -2,6 +2,7 @@
 // Writes traces/day-NN.jsonl, memory/week-N.json, messages.json and summary.json under <dir>. Nothing leaves this process
 // except the model calls.
 import fs from 'node:fs';
+import { execFileSync } from 'node:child_process';
 import os from 'node:os';
 import path from 'node:path';
 import { parse } from 'yaml';
@@ -68,7 +69,8 @@ export async function salesWeek({ out, days = 28, model, capUsd = 1.5, workers =
     }
   }
   const by = (sql, ...a) => Object.fromEntries(store.all(sql, ...a).map(r => [r.k, r.v])), result = audit({ market, store, prices });
-  const summary = { days, people: people.length, teams: new Set(people.map(p => p.team)).size, goal: registry.owner().goal, ...result, restarts, decisions, prices,
+  const commit = (() => { try { return execFileSync('git', ['-C', ROOT, 'describe', '--always', '--dirty'], { encoding: 'utf8' }).trim(); } catch { return 'unknown'; } })();
+  const summary = { commit, days, people: people.length, teams: new Set(people.map(p => p.team)).size, goal: registry.owner().goal, ...result, restarts, decisions, prices,
     usd: { total: real, by_agent: by("SELECT agent k, round(sum(usd),6) v FROM traces WHERE usd>0 GROUP BY agent"), by_day: by("SELECT substr(at,1,10) k, round(sum(usd),6) v FROM traces WHERE usd>0 GROUP BY k") }, model_calls: calls, model_errors: errors,
     policy: by("SELECT json_extract(detail,'$.tier') k, count(*) v FROM traces WHERE step='policy' GROUP BY k"), refused: store.all("SELECT at,agent,task,json_extract(detail,'$.tool') tool,json_extract(detail,'$.why') why FROM traces WHERE step='policy' AND json_extract(detail,'$.tier')='never'").map(r => ({ ...r, why: JSON.parse(r.why) })),
     tasks: by('SELECT state k, count(*) v FROM tasks GROUP BY state'), stages: by("SELECT value k, count(*) v FROM memory WHERE scope='work' AND key='stage' AND replaced_by IS NULL GROUP BY value"), claims: by("SELECT j.value k, count(*) v FROM messages, json_each(json_extract(stamp,'$.claims')) j WHERE direction='out' GROUP BY j.value"),
