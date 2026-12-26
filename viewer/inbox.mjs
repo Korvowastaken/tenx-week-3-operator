@@ -11,7 +11,7 @@ export function inbox(run, calls) {
   const own = new Map(run.messages.map(m => [m.id, m])), began = calls[0]?.args.virtual_now, day = at => (began && at ? Math.floor((Date.parse(at) - Date.parse(began)) / 86400000) + 1 : '?');
   const seen = new Set();
   const tell = r => {
-    const d = r.detail; seen.add(r.id);
+    const d = r.detail ?? {}; seen.add(r.id); if (!Object.keys(d).length) return null;
     if (r.step === 'model') return `- **${r.agent} agent decided** (${d.model}): ${d.reason}`;
     if (['check', 'order_check'].includes(r.step)) { const found = Object.entries(d.said ?? {}).filter(([, v]) => typeof v === 'string' && v.trim()); return `- ${r.step === 'check' ? 'Message' : 'Order'} checker (${d.model}): ${found.length ? found.map(([k, v]) => `${k}: "${v}"`).join('; ') : 'nothing found'}`; }
     if (r.step === 'policy' && d.tier !== 'act') { if (d.tier === 'never') odd.push(`Day ${day(r.at)}, ${name(run.taskWho?.get(r.task))}: our rules stopped ${d.tool}: ${d.why.join('; ')}`); return `- Rules, ${d.tool}: **${d.tier === 'never' ? 'stopped' : d.tier === 'wait' ? 'ask the owner' : d.tier}**: ${d.why.join('; ')}`; }

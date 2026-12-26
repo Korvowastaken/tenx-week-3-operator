@@ -69,7 +69,7 @@ export function story({ name, days = 1, rows, messages, people, asked, restarts,
   for (const [task, list] of tasks) {
     const id = of(task), agent = list[0].agent, act = { turns: [], checks: [] }; let run = act, late = null, open = true;
     for (const r of list) {
-      const d = r.detail;
+      const d = r.detail ?? {}; if (!Object.keys(d).length) continue; // someone who was forgotten
       if (r.step === 'model') { run = act; open = true; act.at ??= r.at; act.n ??= r.id; act.turns.push({ at: r.at, n: r.id, reason: d.reason, sources: (d.context?.sources || []).filter(s => s.tokens).map(s => SOURCE[s.source] ?? s.source), version: d.context?.sources?.find(s => s.source === 'offer')?.version, model: d.model, ms: d.ms, tokens: d.tokens, usd: r.usd, instead: d.instead_of, checks: [], looks: [] }); }
       else if (r.step === 'check' || r.step === 'order_check') { const l = { role: r.step === 'check' ? 'check' : 'order', model: d.model, usd: r.usd, reason: d.reason, found: Object.entries(d.said ?? {}).filter(([, v]) => typeof v === 'string' && v.trim()) }; (act.turns.at(-1)?.looks ?? (act.looks ??= [])).push(l); }
       else if (r.step === 'policy') { if (open) { const t = act.turns.at(-1), same = t?.checks.at(-1); if (same?.tool === 'order_pilot' && d.tool === 'order_pilot' && !same.done) Object.assign(same, { tier: d.tier, why: d.why || [] }); else if (t) { const old = t.checks.find(c => c.tool === d.tool && !c.done && c.tier === d.tier && c.tier.startsWith('act') && t.checks.indexOf(c) === t.checks.length - 1); if (old) old.again = true; else t.checks.push({ tool: d.tool, tier: d.tier, why: d.why || [] }); } } else late = { ...late, check: { tool: d.tool, tier: d.tier, why: d.why || [] } }; }
