@@ -8,7 +8,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { CASES, INTERIM } from './cases.mjs';
 const ROOT = path.join(import.meta.dirname, '..'), args = process.argv.slice(2), arg = (k, d) => { const i = args.indexOf(`--${k}`); return i < 0 ? d : args[i + 1]; };
-const k = Number(arg('k', 5)), cap = Number(arg('cap', 0.25)), only = arg('only')?.split(','), version = arg('version'), git = (...a) => execFileSync('git', a, { cwd: ROOT, encoding: 'utf8', maxBuffer: 1e8 }).trim();
+const k = Number(arg('k', 5)), cap = Number(arg('cap', 0.4)), only = arg('only')?.split(','), version = arg('version'), git = (...a) => execFileSync('git', a, { cwd: ROOT, encoding: 'utf8', maxBuffer: 1e8 }).trim();
 try { process.loadEnvFile(path.join(ROOT, '.env')); } catch { /* set in the environment */ }
 
 const made = new Set(), temp = p => { const d = fs.mkdtempSync(path.join(os.tmpdir(), p)); made.add(d); return d; };
