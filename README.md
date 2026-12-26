@@ -28,7 +28,7 @@ Node 22 or later. `npm install`, then:
 | `npm run evals` | 30 situations, 5 times each, with real models, plus the five interim scenarios with and without their protection. About $0.20. `--k`, `--only`, `--cap`, and `--version <commit>` to test an older version |
 | `npm run view` | builds `var/viewer/viewer.html` from the recorded runs: every customer across the days, what happened, when and why. `-- --live` does the same for the current session |
 | `npm start` | the front door Sim Hours calls (`operator` contract 1), on port 8790 |
-| `npm run owner -- list` | what waits for the owner. Also `status`, `approve <id>`, `reject <id> <why>`, `price <product> <item> <new price>`, `stop`, `resume` |
+| `npm run owner -- list` | what waits for the owner. Also `status`, `approve <id>`, `reject <id> <why>`, `price <product> <item> <new price>`, `forget <person>`, `stop`, `resume` |
 
 Secrets are read from files outside the repository: `OPENROUTER_KEY_FILE` (named in `.env`), `OPENROUTER_BACKUP_KEY_FILE` (optional; the service switches to it when the first key has no credit left) and `OPERATOR_SECRET_FILE` (default `~/.secrets/operator-signing-secret`).
 
