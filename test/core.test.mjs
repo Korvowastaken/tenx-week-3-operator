@@ -152,6 +152,18 @@ test('a second product and a new agent work from their entries alone; a bad entr
   s.edit('products/delivery-harness.yaml', 'per_change: 480', 'per_change: free'); assert.throws(() => openRegistry(s.dir).product(P), /not valid/);
 });
 
+test("a person's own call is not in the list of taken times, and a colleague of someone with a call is not chased", async () => {
+  const s = setup({ model: () => [{ tool: 'book_call', args: { slot: '2026-12-08T15:00' } }, ...say('Booked.')] }), m = s.op.memory, view = who => assemble({ record: openRegistry(s.dir).agent('conversation'), task: { prospect: who, input: { product: P } }, registry: openRegistry(s.dir), memory: m, store: s.store, now: '2026-12-02T09:00:00.000Z' }).text;
+  for (const [who, company] of [['ines', 'Tidewell'], ['marek', 'Tidewell'], ['wen', 'Ardent']]) { m.write({ scope: 'prospect', subject: who, key: 'company', value: company, source: 't', at: '2026-12-01' }); m.write({ scope: 'work', subject: who, key: 'stage', value: 'contacted', source: 't', at: '2026-12-01' }); s.store.run("INSERT INTO messages VALUES(?,?,'out','first-message','Hello',NULL,?)", `b-${who}`, who, '2026-12-01T09:00:00.000Z'); }
+  s.op.receive({ id: 'r1', type: 'reply', prospect: 'ines', text: 'Tuesday 8 December at 15:00?', product: P }); await s.op.tick();
+  assert.match(view('ines'), /taken by others: none/); assert.match(view('ines'), /has a call booked at 2026-12-08T15:00/); assert.match(view('marek'), /taken by others: 2026-12-08T15:00/); assert.doesNotMatch(view('marek'), /has a call booked/);
+  s.wait(8); const due = Object.fromEntries(s.op.pipeline().map(r => [r.prospect, r.due])); assert.equal(due.marek, null); assert.equal(due.wen, 'followup');
+});
+test('a forecast is scored when its day has come, once, and not before', async () => {
+  const s = setup(), m = s.op.memory, made = (key, value) => m.write({ scope: 'work', subject: 'forecast', key, value, source: 't', at: '2026-12-01' }), score = n => { s.op.weekly(n); return m.now('work', 'forecast', `score week ${n}`).value; };
+  assert.match(score(1), /no forecast was made/); made('calls by 2026-12-08', '4'); made('calls by 2026-12-20', '9');
+  assert.match(score(2), /no forecast was due/); s.wait(7); assert.match(score(3), /"calls by 2026-12-08"/); assert.match(score(4), /no forecast was due/); s.wait(12); assert.match(score(5), /"calls by 2026-12-20"/);
+});
 test('an event goes to the agent whose record names it, also to one that was only just added', async () => {
   const s = setup({ model: r => (r.agent === 'support' ? say('We will look at it today.') : []) }), r = openRegistry(s.dir);
   assert.deepEqual(['prospect.found', 'reply', 'followup.due', 'pilot.signed', 'order.updated'].map(e => r.agentFor(e)), ['research', 'conversation', 'outreach', 'pilot', 'pilot']);
@@ -226,7 +238,7 @@ test('refusing a guarantee is honest, giving one is a claim, and an unanswered p
 test('two people cannot have the same call time, and agents see what is taken', async () => {
   const s = setup({ model: () => [{ tool: 'book_call', args: { slot: '2026-12-03T14:00' } }, ...say('Booked.')] });
   for (const p of ['ines', 'selin']) { s.op.receive({ id: p, type: 'reply', prospect: p, text: 'Thursday at 14:00?', product: P }); await s.op.tick(); }
-  assert.match(s.asked.at(-1).context, /already taken: 2026-12-03T14:00/); assert.deepEqual(s.w.sent.map(m => m.to), ['ines'], 'selin is not told of a call she does not have'); assert.equal(s.store.all("SELECT * FROM effects WHERE tool='book_call'").length, 1);
+  assert.match(s.asked.at(-1).context, /already taken by others: 2026-12-03T14:00/); assert.deepEqual(s.w.sent.map(m => m.to), ['ines'], 'selin is not told of a call she does not have'); assert.equal(s.store.all("SELECT * FROM effects WHERE tool='book_call'").length, 1);
 });
 
 test('a quote with a loose price name reaches the owner when only one price can be meant, never with a wrong number', async () => {

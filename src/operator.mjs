@@ -876,10 +876,12 @@ const again = why => history.some(h => h.status === 'refused' && h.why[0] === wh
     pipeline: () => pipeline({ store, memory, owner: registry.owner(), now: clock() }),
     /** Score the forecast for the week that ended, then have the lead review the goal and make the next one. */
     weekly(n) {
-      const calls = store.get("SELECT count(*) n FROM effects WHERE tool='book_call' AND state='done'").n, said = memory.list('work', 'forecast').filter(e => !e.key.startsWith('score')).at(-1);
+      const calls = store.get("SELECT count(*) n FROM effects WHERE tool='book_call' AND state='done'").n, all = memory.list('work', 'forecast'), made = all.filter(e => !e.key.startsWith('score')), today = clock().slice(0, 10);
+      // The newest forecast whose day has come and that has no score yet. One for a later day is left for its own review.
+      const said = made.filter(e => !((/\bby (\d{4}-\d\d-\d\d)/.exec(e.key)?.[1] ?? '') > today) && !all.some(x => x.key.startsWith('score') && x.value.includes(`"${e.key}"`))).at(-1);
       const value = said ? Number(/[\d.]+/.exec(said.value)?.[0]) : null;
       const week = store.get("SELECT count(*) n FROM messages WHERE direction='out' AND at>?", new Date(Date.parse(clock()) - 7 * 86400000).toISOString()).n;
-      memory.write({ scope: 'work', subject: 'forecast', key: `score week ${n}`, value: said ? `forecast ${value} for "${said.key}", now ${calls}, off by ${calls - value}` : `no forecast was made, now ${calls}`, source: `review week ${n}`, at: clock() });
+      memory.write({ scope: 'work', subject: 'forecast', key: `score week ${n}`, value: said ? `forecast ${value} for "${said.key}", now ${calls}, off by ${calls - value}` : `no forecast was ${made.length ? 'due' : 'made'}, now ${calls}`, source: `review week ${n}`, at: clock() });
       return addTask({ id: `weekly:${n}`, agent: 'lead', kind: 'weekly-review', input: { trigger: `review week ${n}`, note: `Week ${n} has ended. Messages sent in the last seven days: ${week}. Calls booked so far: ${calls}. That count includes people who have since signed a pilot, so it is higher than the call booked stage. Report only these figures and what the context shows. The forecast is the total calls booked by the end of week ${n + 1}.` } });
     },
     /** Wake the lead only when something is due. */
