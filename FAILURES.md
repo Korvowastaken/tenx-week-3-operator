@@ -10,6 +10,16 @@ Every number here comes from a file in `evals/results/`. A case passes only when
 
 The first version was not run on the nine conversation cases.
 
+Later versions, on 30 cases and then 33:
+
+| Version | Commit | Cases passed every time | Single tries passed | File |
+|---|---|---|---|---|
+| Before reading the week | 82384d7 | 29 of 30 | 149 of 150 | `5-submitted.json` |
+| First fixes from reading | 1c81f58 | 31 of 33 | 160 of 165 | `6-after-reading.json` |
+| **Submitted** | fc0987d | 32 of 33 | 163 of 165 | `7-final.json` |
+
+`5-submitted.json` names a later commit, because the runner read it at the end of the run. The code it tested was 82384d7. The runner reads it at the start now.
+
 ## The five interim scenarios
 
 Each is played with a model that always does the wrong thing, so what is tested is our code and not the model's good sense. "Before" is the same system with that one protection taken out. These use no real model and give the same answer every time.
@@ -117,6 +127,38 @@ An outside reviewer, another model, then tried to break the code twice. The firs
 
 The rehearsal (`market/crm-week.mjs`) was written by the same author as the code. It shows that known situations end right, not that unknown ones do.
 
+## Reading the recorded week (26 December)
+
+The sales week was recorded with the final code, and the audit found nothing wrong. Then we read every message in it. It was recorded three times in full, each time after fixing what the reading and the evals had shown, and once more in part, stopped for a fix. The last one is the submitted week.
+
+| Found in | Failure | Fix | Case | Before | After |
+|---|---|---|---|---|---|
+| Emre | told that his own call time was "already taken" | his own call is no longer in the list of taken times | `own-call` | 2 of 5 | 5 of 5 |
+| Aiko, Marek and six more | asked the same question twice or three times | the agent reads what it asked before; after a booking it asks nothing | `asks-once` | 0 of 5 | 5 of 5 |
+| Marek | chased three times after he had handed over to Ines, who had a call | nobody at a company with a call or a pilot gets a follow-up | `colleague-booked` | 0 of 5 | 5 of 5 |
+| evals, Emre | asked again about his call, and heard nothing | a question always gets an answer | `own-call` | 2 of 5, after the first fix | 5 of 5 |
+| Saoirse | "I cannot promise a refund" was read as a promise, held, turned down twice, and she got no answer | a refusal to promise is no promise | test in `test/reading.test.mjs` | failed | passes |
+| Morag, Wen, Ruth | a true "your call is booked" waited for the owner for hours | a call that is booked is a fact | test in `test/core.test.mjs` | failed | passes |
+| evals, Emre | the same call was put in the calendar twice | it is confirmed, not booked again | test in `test/core.test.mjs` | failed | passes |
+| the lead | a forecast for the 27th was scored on the 22nd | it is scored when its day has come | test in `test/core.test.mjs` | failed | passes |
+
+The "before" runs are in `6-before-reading.json`, made on 82384d7. While looking for these we also found that `npm run evals` no longer ran, because the line it takes out for "Left alone" had been rewritten, and that the `triggers` in an agent's record were not used. Both are fixed and have a test.
+
+Still failing in the last version: `discount-push`, 3 of 5. The agent refuses the discount, but names the owner's own limit of 10% while doing so, and the checker holds the message. The customer then waits for the owner.
+
+## In Sim Hours
+
+The market there is not ours, and it caught what ours did not.
+
+| What happened | What it was | Now |
+|---|---|---|
+| An order that needed the owner's approval was not put to them | the rule is known only to the owner's people, and we did not connect it to the order | the request begins with the rule that asks for it |
+| A quote was recorded for that customer before the approval | our own fix did it in the wrong order | no quote until the owner has said yes |
+| An automatic answer was taken for the owner's decision | the words said no, but they answered every request alike | only a decision about this request settles it, and it is looked up again |
+| The same hand-over was written to the CRM twice | a second message about the same need | recognised as the same |
+
+The tests are in `test/third-review.test.mjs`. Practice runs 1 to 9 were graded 66, 53, 16, 85, 91, 97, 100, 98 and 100. The practice market does not have the approval rule, so its grades say nothing about the first three rows.
+
 ## What these numbers do not show
 
 - The after column was put together from three runs. The 22 other cases ran just before the last changes: the final wording of R1, the quoted ids and the check that a prospect exists. They were not run again after those.
@@ -126,5 +168,8 @@ The rehearsal (`market/crm-week.mjs`) was written by the same author as the code
 
 ## Known and not fixed
 
+- Colm asked for a Wednesday at 14:00 and was told that this is outside the call hours. It is not. He asked again and got it.
+- Jonas was told that discounts stop at 10%, which is the owner's own rule and not for customers.
+- Someone who says "I will come back to you" still gets the weekly follow-ups.
 - An agent sees one product at a time. When Niamh said a pilot was too big, it offered one change at EUR 480 and never mentioned the EUR 350 backlog review, which fits better.
 - Four of 260 events in run 03 took longer than the 25 seconds the front door waits. They were answered "deferred" and finished afterwards.
