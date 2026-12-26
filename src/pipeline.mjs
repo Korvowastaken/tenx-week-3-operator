@@ -24,7 +24,11 @@ export function standing({ store, memory, owner, prospect, now }) {
   return { prospect, product, stage, sent: out.n, replies: back.n, followups, days, due, ...(turn && due ? { resume } : {}) };
 }
 /** Someone at this account has ordered or has a call, so nobody there is asked again whether they are interested. */
-export const settled = (store, prospect) => { const lead = store.kv('market')?.all[prospect]?.lead; return !!lead && ['pilot_ordered', 'call_booked'].includes(store.kv(`crm:${lead}`)?.stage); };
+export const settled = (store, prospect) => {
+  const market = store.kv('market'), lead = market?.all[prospect]?.lead; if (market) return !!lead && ['pilot_ordered', 'call_booked'].includes(store.kv(`crm:${lead}`)?.stage);
+  return !!store.get(`SELECT 1 FROM memory c JOIN memory s ON s.subject=c.subject AND s.scope='work' AND s.key='stage' AND s.value IN ('call booked','pilot') AND s.replaced_by IS NULL
+    WHERE c.scope='prospect' AND c.key='company' AND c.subject!=? AND c.replaced_by IS NULL AND c.value=(SELECT value FROM memory WHERE scope='prospect' AND subject=? AND key='company' AND value!='' AND replaced_by IS NULL)`, prospect, prospect);
+};
 /** Whether an order is this account's. One account's id may be the start of another's. */
 export const ofLead = (o, lead) => !!lead && (o?.product_id ? o.order_id === `pilot-${lead}-${o.product_id}` : !!o?.order_id?.startsWith(`pilot-${lead}-`));
 /** The owner's rule about companies this small, when it holds for this person's: they decide before anything is ordered, and maybe before we write first. */
