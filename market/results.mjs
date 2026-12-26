@@ -42,7 +42,7 @@ ${s.goal.text}: target ${s.goal.target} in ${s.goal.days} days. **Booked: ${s.ca
 
 The market is our own, and its people are friendlier than real ones: most who fit agree to a call when they get a true answer. So the count shows that the system works through a week, and says little about what it would book in a real market.
 
-${table(['Forecast by the lead', 'What came of it'], s.forecasts.filter(x => !x.key.startsWith('score')).map((x, i) => { const score = s.forecasts.find(y => y.key.startsWith('score') && y.value.includes(`"${x.key}"`)), later = s.forecasts.some(y => y.key.startsWith('score') && y.at > x.at); return [`${x.key}: ${short(x.value, 60)}`, score ? short(score.value, 120) : later ? 'not scored: the lead gave a second forecast in the same review' : 'the run ended first']; }))}
+${table(['Forecast by the lead', 'What came of it'], s.forecasts.filter(x => !x.key.startsWith('score')).map((x, i) => { const score = s.forecasts.find(y => y.key.startsWith('score') && y.value.includes(`"${x.key}"`)), later = s.forecasts.some(y => y.key.startsWith('score') && y.at > x.at); return [`${x.key}: ${short(x.value, 60)}`, score ? short(score.value, 120) : later ? 'never scored: the lead made a newer forecast before the review' : 'the run ended first']; }))}
 
 ## Messages
 

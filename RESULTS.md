@@ -11,7 +11,7 @@ The market is our own, and its people are friendlier than real ones: most who fi
 | Forecast by the lead | What came of it |
 |---|---|
 | calls_booked_total by 2027-01-15: 9 (Week 1 produced 7 calls booked from 81 messages sent. No … | forecast 9 for "calls_booked_total by 2027-01-15", now 11, off by 2 |
-| calls_booked_total by 2027-01-22: 14 (Week 2 added 4 calls from 34 messages, and I expect abou… | not scored: the lead gave a second forecast in the same review |
+| calls_booked_total by 2027-01-22: 14 (Week 2 added 4 calls from 34 messages, and I expect abou… | never scored: the lead made a newer forecast before the review |
 | calls_booked_total by 2027-01-27: 16 (Goal of 8 calls in 28 days is already met at 13. Week 3 … | forecast 16 for "calls_booked_total by 2027-01-27", now 13, off by -3 |
 | calls_booked_total by 2027-01-29: 15 (Week 3 had 10 messages and added 2 calls (11 to 13). My … | forecast 15 for "calls_booked_total by 2027-01-29", now 15, off by 0 |
 | calls_booked_total by 2027-02-05: 17 (Week 4 had 13 messages and the count went from 13 to 15 … | the run ended first |
