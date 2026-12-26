@@ -32,7 +32,7 @@ flowchart LR
 
 ## How work moves
 
-An event is stored once under its id and becomes a task for the agent whose record names that trigger. Agents pass work on through tasks and memory and never talk directly, so nothing is lost in a restart. Twice a day a heartbeat works out in code who is due. If nobody is, no model is called.
+An event is stored once under its id and becomes a task for the agent whose record names that trigger. Agents pass work on through tasks and memory and never talk directly, so nothing is lost in a restart. Twice every working day a heartbeat works out in code who is due. If nobody is, no model is called.
 
 ## Why several agents here, and one there
 
@@ -51,13 +51,13 @@ The other choices:
 |---|---|---|
 | The lead plans but cannot write to anyone | a planner that also writes sees every prospect while writing to one | nothing: we did not build the other version |
 | Research is apart from outreach | whoever wants to write a note is a poor judge of whether to write it | the split has a cost: the two read rule R1 differently and nobody wrote (0 of 5). With the rule written out by role, 5 of 5 (`FAILURES.md`) |
-| The checker is apart from the writer | a writer defends its own text, and word lists do not reach far enough | of 20 requests to be left alone, code alone caught 1, code with the checker 18 (`evals/results/pressure-9.json`) |
-| **One** agent, account, in a CRM market | a single reply there often asks for a call, a pilot and a price at once. Split over agents, that is three answers to one person | nothing on the split alone: it came together with other changes |
+| The checker is apart from the writer | a writer defends its own text, and word lists do not reach far enough | of 20 requests to be left alone, code alone caught 1, code with the checker 19 (`evals/results/pressure-9.json`) |
+| **One** agent, account, in a CRM market | a single reply there often asks for a call, a pilot and a price at once. Split over agents, that is three answers to one person | nothing on the split alone: it came together with other changes. With it the graded runs scored 63 to 100 (`runs/sim-hours/README.md`) |
 | Code, not an agent, for prices, opt-outs, order keys, task ids and tiers | these have one right answer | with a model that always does wrong, each of the five protections is taken out in turn, and each time the failure comes back (`FAILURES.md`) |
 
 ## Policy tiers
 
-Each action gets a tier in `src/policy.mjs` before it runs: **act**, **act and tell the owner**, **wait for the owner**, or **never**. The agent's record gives the starting tier and the checks can only make it stricter. An approval belongs to the exact text and price it was given for: if the price changes in between, it is void. `AUTONOMY.md` lists what falls where.
+Each action gets a tier in `src/policy.mjs` before it runs: **act**, **act and tell the owner**, **wait for the owner**, or **never**. The agent's record gives the starting tier and the checks can only make it stricter. An approval belongs to the exact text and price it was given for: if the price changes in between, it is void. In a market with a CRM the order carries the number of the request that was approved. `AUTONOMY.md` lists what falls where.
 
 ## Persistence and recovery
 

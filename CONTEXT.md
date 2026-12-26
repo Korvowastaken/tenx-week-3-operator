@@ -42,13 +42,13 @@ No agent carries a copy. A changed price reaches the next step, and an approval 
 
 - **Source and time.** An entry without a source is refused.
 - **Replaced.** A new value for the same key marks the old one with the id of the new one. Agents see only the newest; the old one stays for whoever wants to check.
-- **Forgotten.** `forget` empties a person's facts, their messages and the copies in tasks, plans and traces. The opt-out stays, because it is what protects them. Ids and states stay too, so nothing is sent again.
+- **Forgotten.** `forget` empties a person's facts, their messages and the copies in events, plans, effects, approvals and traces. One copy stays by mistake: the input of their tasks and the notes of the order check (`CLAIMS.md`, fault 7). The opt-out stays, because it is what protects them. Ids and states stay too, so nothing is sent again.
 
 `memory/` has every entry at the end of each week, with the replaced ones.
 
 ## When it gets too long
 
-Nothing is summarised, so nothing can be summarised away. When a context is over its budget, the thread and facts are cut line by line, oldest first, and the trace says how many. Rules, offer, promises, goal and market are never cut: if those alone do not fit, the step fails, and it does not run without them.
+Nothing is summarised, so nothing can be summarised away. When a context is over its budget, the thread and facts are cut line by line, oldest first, and the trace says how many. Rules, offer, promises, goal and market are never cut: if those alone do not fit, the step fails, and it does not run without them. For the market section that is a fault: very many rule changes would fill it (`CLAIMS.md`, fault 8).
 
 A promise is an entry of its own from the moment it is made. The message it was made in can fall out of the thread and the promise is still in view. A test covers this: "each agent sees only its recipe; history is cut before a promise is" (`test/core.test.mjs`).
 
