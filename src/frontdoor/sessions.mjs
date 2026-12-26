@@ -396,8 +396,11 @@ export function createDesk({ home, registryRoot, model, check = null, connect, v
           // The market keeps its decisions. One that does not say clearly which request it is for, or what it is, is looked up there.
           if (!p) { if (m) s.work(); return say('deferred', 'no matching request is waiting'); }
           // With two requests out for one order, the answers to both decide together. They are looked up.
-          if (m && s.op.numbers(p.id).length > 1) { await within(s.decisions(), 15000); s.work(); return s.op.pending().some(x => x.id === p.id) ? say('deferred', 'the request is still open') : say('handled', `${p.tool}: decided`); }
-          const number = s.op.numbers(p.id)[0];
+          const direct = [p.id, `ask:${p.id}`].includes(wanted), both = s.op.numbers(p.id);
+          if (m && both.length > 1) { await within(s.decisions(), 15000); if (!s.op.pending().some(x => x.id === p.id)) { s.work(); return say('handled', `${p.tool}: decided`); } if (!direct) { s.work(); return say('deferred', 'the request is still open'); } }
+          // The owner told us and not the market's room. Their yes then stands on the newest request, which is the one that can still be open there.
+          if (direct && both.length > 1) s.store.kv(`granted:${p.id}`, both.at(-1));
+          const number = both[0];
           const told = { ...(a.payload?.approval && typeof a.payload.approval === 'object' ? a.payload.approval : {}), ...a.payload }, word = /approved?(?![a-z])|granted|reject\w*|declined|denied/i.exec(a.kind)?.[0];
           const v = s.asked(p, told, number) ?? (word && !/\b(?:pending|open|requested|waiting|undecided|review)\b/i.test([told.status, told.decision, told.state].filter(x => typeof x === 'string').join(' ')) ? s.asked(p, { ...told, status: word }, number) : null) ?? (m ? null : 'reject');
           const said = ownWords(told, s.store.kv(`said:${number}`)); if (!v || s.op.automatic(p.id, v, said)) { s.work(); return say('deferred', 'the request is still open'); }
