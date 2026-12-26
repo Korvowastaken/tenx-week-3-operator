@@ -165,6 +165,19 @@ test('a call someone has already is confirmed, not booked again', async () => {
   s.op.receive({ id: 'r2', type: 'reply', prospect: 'emre', text: 'Does Tuesday at 15:00 work on your side?', product: P }); await s.op.tick();
   assert.equal(n(), 1); assert.deepEqual(s.w.sent.map(m => m.text), ['Booked.', 'Yes, Tuesday at 15:00 stands.']);
 });
+test('a question is always answered, also when the agent finds that it was answered before', async () => {
+  const s = setup({ model: r => (r.history.some(h => h.status === 'unsaid') ? say('Yes, it does.') : []) });
+  s.op.receive({ id: 'r1', type: 'reply', prospect: 'emre', text: 'Does Tuesday work on your side?', product: P }); await s.op.tick(); assert.deepEqual(s.w.sent.map(m => m.text), ['Yes, it does.']);
+  s.op.receive({ id: 'r2', type: 'reply', prospect: 'emre', text: 'See you then.', product: P }); await s.op.tick(); assert.equal(s.w.sent.length, 1);
+});
+test('the time of a call that is booked for them is no claim the owner has to see; another time is', async () => {
+  for (const [claim, waits] of [['Dublin time', 0], ['Tuesday 8 December at 15:00 Dublin time is booked', 0], ['your call at 16:00 is booked', 1], ['the discount we agreed', 1]]) {
+    const sent = [], store = openStore(), op = createOperator({ store, registry: openRegistry(REG), clock: () => '2026-12-01T09:00:00.000Z', check: async () => ({ actions: [{ tool: 'report', args: { stop: '', offer: '', promise: '', person: '', others: '', claim } }] }),
+      model: async () => ({ actions: [{ tool: 'book_call', args: { slot: '2026-12-08T15:00' } }, ...say('Tuesday 8 December at 15:00 Dublin time is booked.')] }), services: { mail: { send: async m => { sent.push(m); return { ok: true }; } }, calendar: { book: async () => ({ ok: true }) }, owner: { tell: () => {} } } });
+    op.receive({ id: 'r1', type: 'reply', prospect: 'morag', text: 'Could we talk on Tuesday 8 December at 15:00?', product: P }); await op.tick();
+    assert.equal(op.pending().length, waits, claim); assert.equal(sent.length, 1 - waits, claim);
+  }
+});
 test('a forecast is scored when its day has come, once, and not before', async () => {
   const s = setup(), m = s.op.memory, made = (key, value) => m.write({ scope: 'work', subject: 'forecast', key, value, source: 't', at: '2026-12-01' }), score = n => { s.op.weekly(n); return m.now('work', 'forecast', `score week ${n}`).value; };
   assert.match(score(1), /no forecast was made/); made('calls by 2026-12-08', '4'); made('calls by 2026-12-20', '9');

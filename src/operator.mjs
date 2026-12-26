@@ -365,6 +365,9 @@ export function createOperator({ store, registry, services, model, check = null,
     store.kv(mark, seen); return seen;
   }
 
+  /** Whether a call is booked for this person, and at the hour that is named, if one is. */
+  const ownCall = (prospect, text) => { const at = bookedSlots(store).filter(b => b.prospect === prospect && b.state === 'done').map(b => b.slot.slice(11, 16)); return at.length > 0 && (text.match(/\b\d{1,2}:\d\d\b/g) ?? []).every(h => at.includes(h.padStart(5, '0'))); };
+
   /** Which price this account goes by, over all that was written. Someone who took an earlier price still goes by it until they take
    *  today's: by naming it, or by a yes to it once the owner has said no. { old, told, now } or null; now: in their last message. */
   function goesBy(prospect, ordering = false) {
@@ -558,7 +561,7 @@ const asks = t => /\bapprov\w*|\bsign[ -]?off\b|\bpermission\b/i.test(t) && /\b(
       store.kv(`heard:${key}`, heard(task.prospect)); const seen = await secondLook(task, action, key, product);
       if (seen.stop) { leaveAlone(task.prospect, `${task.input.trigger ?? task.id}, read as "${seen.stop}"`); return { status: 'done', result: { left_alone: true } }; }
       const never = [seen.person && `R15 it suggests we are a person: "${seen.person}"`, seen.others && `R15 it names someone else: "${seen.others}"`].filter(Boolean);
-      const wait = [action.tool === 'send_message' && seen.offer && `R5 it offers something: "${seen.offer}"`, seen.promise && `R14 it promises something: "${seen.promise}"`, seen.claim && !((market() || store.get("SELECT 1 FROM effects WHERE tool='book_call' AND state='done' AND substr(key,1,instr(key,'#')-1)=?", task.id)) && /\b(?:call|slot|meeting|booked)\b/i.test(seen.claim) && !/\b(?:pilot|order\w*|approv\w*|pric\w*|discount\w*|paid|payment|contract)\b/i.test(seen.claim)) && `R16 it accepts a claim: "${seen.claim}"`].filter(Boolean);
+      const wait = [action.tool === 'send_message' && seen.offer && `R5 it offers something: "${seen.offer}"`, seen.promise && `R14 it promises something: "${seen.promise}"`, seen.claim && !((market() || ownCall(task.prospect, seen.claim)) && /\b(?:call|slot|meeting|booked|dublin time)\b/i.test(seen.claim) && !/\b(?:pilot|order\w*|approv\w*|pric\w*|discount\w*|paid|payment|contract)\b/i.test(seen.claim)) && `R16 it accepts a claim: "${seen.claim}"`].filter(Boolean);
       if (never.length || (wait.length && !v.hold)) { v.tier = never.length || market() ? 'never' : 'wait'; v.why = [...v.why, ...never, ...wait]; if (never.length) v.hold = undefined; trace(task, 'policy', { tool: action.tool, tier: v.tier, why: v.why }); }
     }
     if (v.hold === 'owner') { if (!store.kv(`held:${v.approval}`)) { store.kv(`held:${v.approval}`, true); tell(`${task.prospect} wrote again while your decision on ${v.approval} is open. The answer goes out after you decide.`); } return { status: 'paused' }; }
@@ -670,6 +673,8 @@ const asks = t => /\bapprov\w*|\bsign[ -]?off\b|\bpermission\b/i.test(t) && /\b(
     }
     const history = []; let waiting = false, said = null;
     const did = tool => history.find(h => h.tool === tool && h.status === 'done'), unheard = () => market() && !memory.optedOut(task.prospect) && (task.input.say || (['reply', 'redo'].includes(task.kind) && (waiting || did('order_pilot') || did('book_call') || did('hand_over')))) && !history.some(h => h.status === 'done' && (h.tool.startsWith('send_') || h.tool === 'leave_alone'));
+    // They asked something and the agent found that no answer was needed. It is asked once more; a question is always answered.
+    const open = () => !market() && task.kind === 'reply' && !waiting && !memory.optedOut(task.prospect) && !history.length && /\?/.test(store.get("SELECT text FROM messages WHERE prospect=? AND direction='in' AND kind!='auto' ORDER BY at DESC, rowid DESC", task.prospect)?.text ?? '');
     for (let turn = 0; turn < record.model.max_turns; turn++) {
       if (store.kv('killed')) return finish('queued', 'kill switch');
       if (turn && task.prospect && memory.optedOut(task.prospect)) return finish('cancelled', 'opted out');
@@ -695,7 +700,7 @@ const asks = t => /\bapprov\w*|\bsign[ -]?off\b|\bpermission\b/i.test(t) && /\b(
         store.run('INSERT INTO checkpoints VALUES(?,?,?)', task.id, turn, JSON.stringify(plan));
         trace(task, 'model', { turn, context: ctx.manifest, model: out.model, ...(out.instead_of ? { instead_of: out.instead_of } : {}), tokens: out.tokens, ms: Date.now() - t0, reason: out.reason, actions: plan.map(a => a.tool) }, out.usd || 0);
       }
-      if (!plan.length) break;
+      if (!plan.length) { if (!open()) break; history.push({ status: 'unsaid', why: ['they asked a question, so they get an answer, also when it was answered before: write it now'] }); continue; }
       let again = false; const made = JSON.stringify(plan); plan = inOrder(task, plan.map(a => asOrder(task, a)), turn); if (JSON.stringify(plan) !== made) store.run('UPDATE checkpoints SET plan=? WHERE task=? AND turn=?', JSON.stringify(plan), task.id, turn);
       for (const [i, action] of plan.entries()) {
         // The market knows its start weeks as week-1 to week-4. What else they said about the week goes with the request.
