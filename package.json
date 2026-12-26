@@ -10,6 +10,7 @@
   "start": "node src/main.mjs",
   "test": "node --test --test-timeout=40000 'test/*.test.mjs'",
   "check": "node src/registry.mjs",
+  "docs": "node --no-warnings src/docs.mjs",
   "owner": "node --no-warnings src/owner.mjs",
   "rehearse": "node --no-warnings market/rehearsal.mjs",
   "dev": "node --no-warnings viewer/server.mjs",
